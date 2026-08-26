@@ -6157,3 +6157,31 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   Cáp quang đã tự điền sẵn tên tuyến cáp + danh sách sợi quang (xem onChange
   Ô1) — chỉ thiếu đúng cái checkbox.
 - `npx tsc --noEmit` + `npm run build` sạch.
+
+## 115. "Hồ sơ đấu nối" — auto-correct ô "Vị trí ODF (thiết bị/tiếp theo)" xong không tự dò lại Thiết bị/Trib, phải cut/paste lại (2026-08-26)
+
+- **Báo cáo người dùng**: gõ ô "Vị trí ODF (tiếp theo)" chưa đúng form
+  `ODF x/y (a,b)` thì buông focus (blur) tự sửa lại đúng form (đã có từ mục
+  2026-07-27), nhưng "Thiết bị (tiếp theo)"/"Trib (tiếp theo)" KHÔNG tự điền
+  theo — phải tự cut chữ vừa sửa, paste lại vào đúng ô đó thì mới nhảy ra.
+- **Nguyên nhân**: `onChange` của cả 2 ô "Vị trí ODF (thiết bị)" và "Vị trí
+  ODF (tiếp theo)" (`renderCircuitFormFields()`) có gọi
+  `findLibraryMatchByOdf`/`findLibraryMatchByOdfAny`/`matchTrunkPosition` để
+  tự điền Trib/Thiết bị NGAY LÚC GÕ — nhưng `onBlur` (chạy SAU, khi chữ đã
+  được viết lại đúng chuẩn) chỉ gọi `onChange({ positionOwn/positionNextOdf:
+  canonical })` để sửa CHỮ, không gọi lại các hàm dò thư viện/rack đó với chữ
+  MỚI đã chuẩn hóa. Gõ dở dang (vd thiếu dấu cách/dấu ngoặc) thường không
+  khớp được thư viện ngay — canonical hóa xong mới khớp được, nhưng không có
+  gì kích lại việc dò đó, nên phải cut/paste (kích `onChange` lại bằng tay
+  với chữ đã đúng) mới thấy tự điền.
+- **Sửa**: tách 2 hàm `applyPositionOwnValue(v)`/`applyPositionNextOdfValue(v)`
+  (chứa nguyên logic dò cũ, y hệt trước đây trong `onChange`) — `onChange`
+  gọi hàm với chữ đang gõ, `onBlur` sau khi tính `canonical` khác chữ hiện
+  tại thì gọi LẠI đúng hàm đó với `canonical` thay vì tự viết `onChange({...})`
+  trực tiếp. Không đổi hành vi lúc gõ (vẫn y hệt), chỉ thêm 1 lượt dò nữa
+  ngay sau khi tự sửa form — không cần cut/paste tay nữa.
+  - Không đụng `components/odf-trunk/PortTable.tsx` ("Chuyển tiếp" ODF trung
+    kế) — bên đó Ô2/Ô3 đã tính qua `useMemo` phản ứng trực tiếp theo state
+    `transitOdfPart` (từ mục 111), nên `onBlur` gọi `setTransitOdfPart(canonical)`
+    tự kích lại đúng lượt dò, không dính lỗi này.
+- `npx tsc --noEmit` + `npm run build` sạch.

@@ -1946,6 +1946,54 @@ export default function DeviceCircuitList({
       values.positionNextOdf,
       values.positionNextTrib
     );
+
+    // Tách riêng khỏi onChange (thêm 2026-08-26) để onBlur có thể gọi LẠI
+    // đúng logic dò thư viện/rack này với chữ ĐÃ chuẩn hóa, không chỉ chạy
+    // đúng 1 lần lúc gõ dở — xem chú thích ở onBlur bên dưới.
+    function applyPositionOwnValue(v: string) {
+      const match = findLibraryMatchByOdf(deviceNameForLookup, v);
+      onChange({ positionOwn: v, tribText: match?.devicePosition ?? values.tribText });
+    }
+
+    function applyPositionNextOdfValue(v: string) {
+      const match = matchTrunkPosition(v, trunkPorts);
+      // Chỉ chuyển "chế độ Cáp quang" khi khớp rack TRUNG KẾ thật — khớp rack
+      // ODF/DDF nội bộ (domain='device') vẫn ở chế độ Thiết bị như không
+      // khớp gì (xem validatePositionNext.isCableMode).
+      const isCableMatch = match.matched && match.rackDomain === "trunk";
+      if (isCableMatch) {
+        const cleanPorts = !match.invalidPortNumbers || match.invalidPortNumbers.length === 0;
+        const fiberText =
+          cleanPorts && match.resolvedPorts && match.resolvedPorts.length > 0
+            ? match.resolvedPorts.map((p) => p.fiberNumber ?? p.portNumber).join(",")
+            : values.positionNextTrib;
+        onChange({ positionNextOdf: v, positionNextDevice: match.cableRouteName ?? "", positionNextTrib: fiberText });
+        return;
+      }
+      // Không khớp rack trung kế nào (hoặc khớp ODF/DDF nội bộ) -> chế độ
+      // Thiết bị (Ô2 quay lại free-text). Ưu tiên 1: đã biết thiết bị (đang
+      // gõ/đã chọn Ô2) -> tự điền Trib theo đúng thiết bị đó như trước. Ưu
+      // tiên 2 (2026-08-17): CHƯA biết thiết bị (Ô2 còn rỗng, đúng ca "gõ ODF
+      // trước") -> tra ngược toàn bộ thư viện theo đúng ODF, tự điền LUÔN cả
+      // Ô2 lẫn Ô3 nếu tìm thấy. Không đè lên nếu người dùng đã tự gõ 1 thiết
+      // bị khác (tôn trọng dữ liệu đang nhập tay).
+      const libMatch = findLibraryMatchByOdf(values.positionNextDevice || null, v);
+      if (libMatch) {
+        onChange({ positionNextOdf: v, positionNextTrib: libMatch.devicePosition ?? values.positionNextTrib });
+        return;
+      }
+      if (!values.positionNextDevice.trim()) {
+        const anyMatch = findLibraryMatchByOdfAny(v);
+        onChange({
+          positionNextOdf: v,
+          positionNextDevice: anyMatch?.deviceName ?? values.positionNextDevice,
+          positionNextTrib: anyMatch?.devicePosition ?? values.positionNextTrib,
+        });
+        return;
+      }
+      onChange({ positionNextOdf: v });
+    }
+
     return (
       <>
         <label className="text-xs text-slate-500">
@@ -1984,20 +2032,22 @@ export default function DeviceCircuitList({
             list="dc-odf-position-options"
             placeholder="VD: ODF 5/7 (37,38)"
             value={values.positionOwn}
-            onChange={(e) => {
-              const v = e.target.value;
-              const match = findLibraryMatchByOdf(deviceNameForLookup, v);
-              onChange({ positionOwn: v, tribText: match?.devicePosition ?? values.tribText });
-            }}
+            onChange={(e) => applyPositionOwnValue(e.target.value)}
             onBlur={() => {
               // Cùng cơ chế chuẩn hóa như Ô1 "Vị trí ODF (tiếp theo)" (thêm
               // 2026-07-27 khi đã có rack ODF/DDF nội bộ thật) — ô này không
               // có Ô2/Ô3 đi kèm nên chỉ cần chuẩn hóa chữ, không có chế độ gì
               // để phân biệt.
+              //
+              // Chạy lại applyPositionOwnValue() với chữ ĐÃ chuẩn hóa (thêm
+              // 2026-08-26, người dùng báo: gõ ODF chưa đúng form thì tự sửa
+              // đúng form xong nhưng Trib không tự điền — phải cut/paste lại
+              // ô này mới ăn, vì trước đây onBlur chỉ viết lại chữ, không gọi
+              // lại findLibraryMatchByOdf() như onChange).
               const match = matchTrunkPosition(values.positionOwn, trunkPorts);
               const canonical = formatCanonicalOdfPosition(match);
               if (canonical && canonical !== values.positionOwn) {
-                onChange({ positionOwn: canonical });
+                applyPositionOwnValue(canonical);
               }
             }}
           />
@@ -2023,50 +2073,20 @@ export default function DeviceCircuitList({
             list="dc-odf-position-options"
             placeholder="VD: ODF 3/14 (27,28)"
             value={values.positionNextOdf}
-            onChange={(e) => {
-              const v = e.target.value;
-              const match = matchTrunkPosition(v, trunkPorts);
-              // Chỉ chuyển "chế độ Cáp quang" khi khớp rack TRUNG KẾ thật —
-              // khớp rack ODF/DDF nội bộ (domain='device') vẫn ở chế độ Thiết
-              // bị như không khớp gì (xem validatePositionNext.isCableMode).
-              const isCableMatch = match.matched && match.rackDomain === "trunk";
-              if (isCableMatch) {
-                const cleanPorts = !match.invalidPortNumbers || match.invalidPortNumbers.length === 0;
-                const fiberText =
-                  cleanPorts && match.resolvedPorts && match.resolvedPorts.length > 0
-                    ? match.resolvedPorts.map((p) => p.fiberNumber ?? p.portNumber).join(",")
-                    : values.positionNextTrib;
-                onChange({ positionNextOdf: v, positionNextDevice: match.cableRouteName ?? "", positionNextTrib: fiberText });
-              } else {
-                // Không khớp rack trung kế nào (hoặc khớp ODF/DDF nội bộ) ->
-                // chế độ Thiết bị (Ô2 quay lại free-text). Ưu tiên 1: đã biết
-                // thiết bị (đang gõ/đã chọn Ô2) -> tự điền Trib theo đúng
-                // thiết bị đó như trước. Ưu tiên 2 (mới, 2026-08-17): CHƯA
-                // biết thiết bị (Ô2 còn rỗng, đúng ca "gõ ODF trước") -> tra
-                // ngược toàn bộ thư viện theo đúng ODF, tự điền LUÔN cả Ô2
-                // lẫn Ô3 nếu tìm thấy. Không đè lên nếu người dùng đã tự gõ
-                // 1 thiết bị khác (tôn trọng dữ liệu đang nhập tay).
-                const libMatch = findLibraryMatchByOdf(values.positionNextDevice || null, v);
-                if (libMatch) {
-                  onChange({ positionNextOdf: v, positionNextTrib: libMatch.devicePosition ?? values.positionNextTrib });
-                } else if (!values.positionNextDevice.trim()) {
-                  const anyMatch = findLibraryMatchByOdfAny(v);
-                  onChange({
-                    positionNextOdf: v,
-                    positionNextDevice: anyMatch?.deviceName ?? values.positionNextDevice,
-                    positionNextTrib: anyMatch?.devicePosition ?? values.positionNextTrib,
-                  });
-                } else {
-                  onChange({ positionNextOdf: v });
-                }
-              }
-            }}
+            onChange={(e) => applyPositionNextOdfValue(e.target.value)}
             onBlur={() => {
               // Chờ gõ xong hẳn (buông focus) mới viết lại đúng chuẩn — gõ
               // dở nửa chừng mà đã bị sửa lại thì rất khó chịu.
+              //
+              // Chạy lại applyPositionNextOdfValue() với chữ ĐÃ chuẩn hóa
+              // (thêm 2026-08-26, người dùng báo: gõ ODF (tiếp theo) chưa
+              // đúng form "ODF x/y (a,b)" thì tự sửa đúng form xong nhưng
+              // Thiết bị/Trib (tiếp theo) không tự điền — phải cut/paste lại
+              // ô này mới ăn, vì trước đây onBlur chỉ viết lại chữ, không dò
+              // lại chế độ Cáp quang/thư viện như onChange).
               const canonical = formatCanonicalOdfPosition(trunkMatch);
               if (canonical && canonical !== values.positionNextOdf) {
-                onChange({ positionNextOdf: canonical });
+                applyPositionNextOdfValue(canonical);
               }
             }}
           />
