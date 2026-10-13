@@ -35,3 +35,8 @@ import-device-v2-report.json
 
 .vercel
 .env*
+
+# Dữ liệu trung gian của harness (.claude/skills/hskt-orchestrator) — log rà
+# soát/QA/verify, chỉ phục vụ kiểm tra lại sau, không phải mã nguồn.
+/_workspace/
+/_workspace_*/
