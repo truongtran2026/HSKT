@@ -1,0 +1,3 @@
+# Script bash phai giu xuong dong LF: repo bat core.autocrlf=true tren Windows,
+# neu checkout ra CRLF thi bash bao loi "$'': command not found".
+*.sh text eol=lf
