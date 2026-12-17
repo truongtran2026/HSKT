@@ -6185,3 +6185,58 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
     `transitOdfPart` (từ mục 111), nên `onBlur` gọi `setTransitOdfPart(canonical)`
     tự kích lại đúng lượt dò, không dính lỗi này.
 - `npx tsc --noEmit` + `npm run build` sạch.
+
+## 116. "Hồ sơ đấu nối" — tính năng "Chuyển port" (đổi Trib trên thiết bị, giữ nguyên ODF + đầu xa) (2026-12-17)
+
+- **Yêu cầu người dùng**: bên ODF trung kế đã có "Chuyển tuyến" (luồng dời
+  sang port/ODF trung kế khác, đầu xa giữ nguyên — Mục 105), nhưng Hồ sơ đấu
+  nối chưa có thao tác tương ứng. Ca thật: `10GE GS mạng VNPT-IT - AĐN1.IDC#2
+  (2/0/2)` (ODF 5/9 (17,18), đi ODF 2/10 (43,44)) — cắm lại sang cổng 1/0/1
+  trên cùng thiết bị → Tên thành `... AĐN1.IDC#2 (1/0/1)`, Vị trí ODF thiết
+  bị + đầu xa giữ nguyên, dòng thư viện `IDC#2 — 2/0/2 — ODF 5/9 (17,18)` đổi
+  thành `1/0/1`.
+- **Trước đây không làm được trọn vẹn**: form "Sửa" CHẶN lưu khi luồng đã
+  liên kết mà Trib đổi (Mục 52 — cố ý, tránh âm thầm ghi đè sai bên kia),
+  nên phải gỡ liên kết, sửa tay từng nơi rồi liên kết lại.
+- **Code mới**:
+  - `lib/devicePortMove.ts` — `planDevicePortMove()` (THUẦN, không gọi DB,
+    để UI hiện trước) + `applyDevicePortMove()` (ghi thật) +
+    `suggestRenamedCircuitName()`. Đổi Trib kéo theo 4 nơi đang ghi Trib cũ:
+    1. Luồng thiết bị: `trib_text` + `name`.
+    2. `device_position_map`: dòng (thiết bị, Trib cũ) → Trib mới (ODF giữ
+       nguyên). Nếu thư viện ĐÃ có dòng (thiết bị, Trib mới) ghi ODF KHÁC →
+       xóa dòng đó (1 Trib chỉ có 1 cách ra; hiện rõ màu cam trong xem trước +
+       nhắc lại trong `confirm()`). Đã có đúng dòng (Trib mới, cùng ODF) →
+       xóa dòng Trib cũ thay vì đổi (tránh 2 dòng trùng). Chưa có dòng Trib
+       cũ → thêm dòng mới (cùng quy tắc `maybeGrowLibrary`).
+    3. `transit_links.raw_text` bên ODF trung kế (mọi rack trong
+       `fetchAllOdfPorts`) dạng `<ODF> - <thiết bị> (<Trib cũ>)` → thay Trib,
+       giữ nguyên cách viết tên thiết bị đã có; ghi qua `writeTransitForPorts()`
+       (giữ bảo vệ luồng khuếch đại/DWDM). Luồng trung kế đã liên kết
+       (`mirror_of_id`) hoặc trùng tên cũ → đổi tên theo tên mới.
+    4. `device_position_next` của luồng thiết bị KHÁC dạng `<ODF> - <thiết
+       bị> (<Trib cũ>)` → thay Trib; cặp thiết bị-thiết bị đã liên kết nhưng
+       "next" không đúng dạng → dựng lại bằng `buildCounterpartNextPosition()`.
+       Đã liên kết hoặc trùng tên cũ → đổi tên.
+  - So khớp thiết bị/Trib qua `normalizeDeviceNameKey`/`normalizeDevicePositionKey`
+    (AĐN1/ADN1/không tiền tố đều khớp — thư viện ca thật ghi `IDC#2` trơn).
+  - Gợi ý tên: chỉ thay "(Trib cũ)" đứng NGAY SAU tên thiết bị (tên luồng hay
+    ghi cả 2 đầu, 2 thiết bị trùng số Trib là có thật — vd `IDC#1 (2/2/1) -
+    IDC#2 (2/2/1)`); không chắc chỗ nào thì không thay, để người dùng sửa tay.
+  - **Chặn**: Trib mới đang có luồng khác của cùng thiết bị (cùng quy tắc
+    `findDuplicateDeviceTrib`) — phải xử lý luồng đó trước.
+  - Lỗi ở bước 1 → dừng hẳn, chưa ghi gì. Lỗi ở bước 2-4 → luồng chính đã
+    đổi, báo danh sách cảnh báo (khung cam) để rà tay — không rollback, cùng
+    cách xử lý "lưu xong, bước phụ lỗi" ở `saveEdit()`.
+  - `components/odf-device/DevicePortMovePanel.tsx` — khung nhập Trib mới
+    (gợi ý từ thư viện, đã lọc cổng đang có luồng) + Tên mới (tự gợi ý, sửa
+    tay được) + danh sách "Sẽ cập nhật" chi tiết từng chỗ trước khi xác nhận.
+  - `DeviceCircuitList.tsx` — nút "⇄" ở cột Thao tác (operator/admin), không
+    mở cùng lúc với khung Sửa/Thêm mới.
+- **Kiểm chứng**: dry-run `planDevicePortMove()` trên dữ liệu thật (chỉ đọc):
+  ca IDC#2 2/0/2→1/0/1 ra đúng 3 thay đổi (luồng, 1 dòng thư viện, luồng
+  trung kế ODF2/10 port 43,44: Chuyển tiếp + tên); ca thiết bị-thiết bị IDC#1
+  8/2/1 (đối phương IDC#2 2/2/1) ra đúng thay đổi "next" bên IDC#2; chuyển
+  sang cổng đang bận (10/0/2) bị chặn đúng. `npx tsc --noEmit` + `npm run
+  build` sạch. CHƯA bấm thử trên UI thật (không có trình duyệt tự động trong
+  phiên) — người dùng tự thử ca IDC#2 trước khi tin tưởng hoàn toàn.

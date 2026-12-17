@@ -51,6 +51,7 @@ import {
 } from "@/lib/mirrorLinkStatus";
 import { applySyncFromDevice, hasPositionChanged, hasTribChanged, type CircuitPairDetail } from "@/lib/circuitPairSync";
 import CircuitPairSyncPanel from "@/components/data-quality/CircuitPairSyncPanel";
+import DevicePortMovePanel from "@/components/odf-device/DevicePortMovePanel";
 import { findDevicePositionConflicts, type DeviceCircuitRow } from "@/lib/deviceCircuits";
 import { confirmBulkDelete } from "@/lib/dangerousConfirm";
 import { suggestInterfaceTypeFix } from "@/lib/circuitOptions";
@@ -321,6 +322,7 @@ type SharedCircuitFields = Pick<
 // nằm cố định ngay dưới khung "Thêm luồng mới" (đầu trang), có thể ở ngoài
 // tầm nhìn nếu người dùng đang cuộn sâu trong bảng khi bấm Sửa.
 const EDIT_BOX_ID = "dc-edit-box";
+const PORT_MOVE_BOX_ID = "dc-port-move-box";
 
 // Độ rộng cột co dãn được (yêu cầu người dùng 2026-07-27: "các bảng dữ liệu
 // đều" phải kéo to/nhỏ cột được) — chỉ áp cho cột chứa text dài, các cột
@@ -451,6 +453,12 @@ export default function DeviceCircuitList({
   useEffect(() => setShowSyncCheck(false), [editId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Chuyển port" (đổi Trib trên thiết bị, giữ nguyên ODF + đầu xa — yêu cầu
+  // người dùng 2026-12-17, đối xứng "Chuyển tuyến" bên ODF trung kế, xem
+  // lib/devicePortMove.ts). Chỉ mở 1 khung tại 1 thời điểm, không mở cùng
+  // lúc với khung Sửa/Thêm mới (tránh 2 form cùng ghi 1 luồng).
+  const [portMoveId, setPortMoveId] = useState<string | null>(null);
+  const [portMoveWarnings, setPortMoveWarnings] = useState<string[]>([]);
   // Cảnh báo MỀM (không chặn thao tác gì tiếp theo) khi maybeGrowLibrary()
   // phát hiện Trib đã có trong thư viện nhưng ODF ghi khác — xem chỗ khai báo
   // maybeGrowLibrary để biết lý do không tự ghi đè. Reset về null mỗi lần
@@ -1266,6 +1274,15 @@ export default function DeviceCircuitList({
   function cancelEdit() {
     setEdit(null);
     setError(null);
+  }
+
+  function openPortMove(c: DeviceCircuitRow) {
+    setPortMoveId(c.id);
+    setPortMoveWarnings([]);
+    setError(null);
+    requestAnimationFrame(() => {
+      document.getElementById(PORT_MOVE_BOX_ID)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   }
 
   // Xóa nhanh 1 luồng thiết bị — luồng thiết bị không gắn port_circuit_links
@@ -2480,13 +2497,32 @@ export default function DeviceCircuitList({
                   <button
                     className="text-primary-600 hover:underline disabled:cursor-not-allowed disabled:text-slate-300 disabled:no-underline"
                     onClick={() => openEdit(c)}
-                    disabled={busy || creating || edit !== null}
-                    title={creating ? "Đang thêm luồng mới — Lưu hoặc Hủy trước khi sửa" : edit !== null ? "Đang sửa 1 luồng khác — Lưu hoặc Hủy trước" : "Sửa"}
+                    disabled={busy || creating || edit !== null || portMoveId !== null}
+                    title={
+                      creating
+                        ? "Đang thêm luồng mới — Lưu hoặc Hủy trước khi sửa"
+                        : edit !== null
+                          ? "Đang sửa 1 luồng khác — Lưu hoặc Hủy trước"
+                          : portMoveId !== null
+                            ? "Đang chuyển port 1 luồng — Xác nhận hoặc Hủy trước"
+                            : "Sửa"
+                    }
                     aria-label="Sửa"
                   >
                     <IconEdit />
                   </button>
                 )}
+              </RoleGate>
+              <RoleGate allow={["operator", "admin"]}>
+                <button
+                  className="text-amber-600 hover:underline disabled:cursor-not-allowed disabled:text-slate-300 disabled:no-underline"
+                  onClick={() => openPortMove(c)}
+                  disabled={busy || creating || edit !== null || portMoveId !== null}
+                  title="Chuyển port: đổi Trib sang cổng khác trên cùng thiết bị (giữ nguyên Vị trí ODF và đầu xa)"
+                  aria-label="Chuyển port"
+                >
+                  ⇄
+                </button>
               </RoleGate>
               <RoleGate allow={["operator", "admin"]}>
                 <button
@@ -2740,6 +2776,45 @@ export default function DeviceCircuitList({
           </div>
         </div>
       )}
+
+      {portMoveWarnings.length > 0 && (
+        <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Đã chuyển port, nhưng có bước phụ chưa xong — kiểm tra lại tay:
+          <ul className="ml-5 list-disc">
+            {portMoveWarnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+          <button type="button" className="underline hover:text-amber-900" onClick={() => setPortMoveWarnings([])}>
+            Đóng
+          </button>
+        </div>
+      )}
+
+      {(() => {
+        const moving = portMoveId ? circuits.find((c) => c.id === portMoveId) : null;
+        if (!moving) return null;
+        return (
+          <div id={PORT_MOVE_BOX_ID}>
+            <DevicePortMovePanel
+              key={moving.id}
+              circuit={moving}
+              circuits={circuits}
+              trunkPorts={trunkPorts}
+              devicePositionMap={devicePositionMap}
+              tribOptions={tribOptionsForDevice(moving.deviceName)}
+              onCancel={() => setPortMoveId(null)}
+              onDone={(warnings) => {
+                setPortMoveId(null);
+                setPortMoveWarnings(warnings);
+                setHighlightId(moving.id);
+                setTimeout(() => setHighlightId(null), 5000);
+                router.refresh();
+              }}
+            />
+          </div>
+        );
+      })()}
 
       {positionConflicts.length > 0 && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4">
