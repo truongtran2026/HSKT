@@ -34,8 +34,9 @@ export default function DevicePortMovePanel({
   devices: DeviceRow[];
   /** Gợi ý Trib của 1 thiết bị, lấy từ Thư viện vị trí thiết bị. */
   tribOptionsFor: (deviceName: string | null) => string[];
-  /** warnings: lỗi ở bước phụ (luồng chính đã đổi xong). */
-  onDone: (warnings: string[]) => void;
+  /** warnings: lỗi ở bước phụ (luồng chính đã đổi xong). newName: tên luồng
+   *  sau khi chuyển — nơi gọi dùng để tạo/liên kết đầu xa nếu còn thiếu. */
+  onDone: (warnings: string[], newName: string) => void;
   onCancel: () => void;
 }) {
   // Thiết bị đích — mặc định chính thiết bị hiện tại (ca hay gặp nhất: chỉ
@@ -117,7 +118,7 @@ export default function DevicePortMovePanel({
     setError(null);
     try {
       const { warnings } = await applyDevicePortMove(supabase, plan);
-      onDone(warnings);
+      onDone(warnings, plan.newName);
     } catch (e) {
       setError(e instanceof Error ? translatePgError(e.message) : String(e));
     } finally {
@@ -131,7 +132,7 @@ export default function DevicePortMovePanel({
       <p className="mt-1 text-xs text-amber-800">
         Dùng khi cắm lại sợi nhảy sang cổng khác — trên cùng thiết bị hoặc sang thiết bị khác: <b>Vị trí ODF (thiết bị)</b> và{" "}
         <b>đầu xa</b> giữ nguyên, chỉ đổi Thiết bị/Trib — kéo theo Tên luồng, Thư viện vị trí thiết bị, &quot;Chuyển tiếp&quot; bên
-        ODF trung kế và các luồng đã liên kết.
+        ODF trung kế và các luồng đã liên kết. Đầu xa chưa có luồng thì tự tạo + liên kết sau khi chuyển.
       </p>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

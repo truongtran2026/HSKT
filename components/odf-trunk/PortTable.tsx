@@ -816,6 +816,50 @@ export default function PortTable({
     }
   }
 
+  // Tự tạo/liên kết mirror trung kế-trung kế sau khi lưu (yêu cầu người dùng
+  // 2026-07-31; tách hàm 2026-12-17 để "Chuyển tuyến" — confirmMove() — dùng
+  // lại đúng logic này: người dùng chỉ ra "edit hoặc chuyển luồng mà tọa độ
+  // đầu xa chưa có thì phải tạo mới và liên kết"). Không chặn việc lưu dù
+  // bước này lỗi — chỉ báo cho người dùng.
+  // `currentMirrorOfId`: mirror_of_id HIỆN TẠI của chính luồng này — nếu
+  // luồng đang chiếm port đầu xa CHÍNH LÀ luồng gốc mà luồng này đang trỏ tới
+  // (đã liên kết sẵn theo chiều ngược lại), KHÔNG gắn thêm chiều kia nữa
+  // (tránh 2 luồng trỏ mirror_of_id vào nhau).
+  async function autoTrunkTrunkMirrorAfterSave(circuitId: string, circuitName: string, currentMirrorOfId: string | null) {
+    try {
+      const trunkResult = await autoCreateTrunkTrunkMirrorForCircuit(supabase, circuitId);
+      if (trunkResult.status === "occupied") {
+        if (trunkResult.occupantCircuitId === currentMirrorOfId || trunkResult.occupantCircuitId === circuitId) return; // đã liên kết sẵn
+        // Bước 3/6 (yêu cầu người dùng 2026-08-02) — bên vừa lưu là chuẩn:
+        // tên khớp hệt -> tự liên kết ngay; khác tên -> xác nhận xóa bên
+        // đang chiếm rồi tạo lại đúng theo bên vừa lưu. Đối xứng
+        // autoMirrorAfterSave (DeviceCircuitList.tsx).
+        if (trunkResult.occupantCircuitName.trim() === circuitName.trim()) {
+          const { error: linkErr } = await supabase.from("circuits").update({ mirror_of_id: circuitId }).eq("id", trunkResult.occupantCircuitId);
+          if (linkErr) setError(`Đã lưu "Chuyển tiếp", nhưng tự liên kết với luồng trung kế trùng tên thất bại: ${translatePgError(linkErr.message)}`);
+        } else {
+          const ok = confirm(
+            `Port ${trunkResult.rackCode} (${trunkResult.portNumbers.join(",")}) đang có luồng trung kế khác: "${
+              trunkResult.occupantCircuitName
+            }" — không trùng tên với luồng vừa lưu ("${circuitName}").\n\nXÓA luồng trung kế đó và TẠO LẠI đúng theo luồng vừa lưu?`
+          );
+          if (ok) {
+            try {
+              const retry = await replaceOccupantAndCreateTrunkTrunkMirror(supabase, trunkResult.occupantCircuitId, circuitId);
+              if (retry.status === "error") setError(`Đã xóa luồng cũ, nhưng tạo lại thất bại: ${translatePgError(retry.message)}`);
+            } catch (e) {
+              setError(`Đã xóa luồng cũ, nhưng tạo lại thất bại: ${e instanceof Error ? translatePgError(e.message) : String(e)}`);
+            }
+          }
+        }
+      } else if (trunkResult.status === "error") {
+        setError(`Đã lưu "Chuyển tiếp", nhưng tự tạo mirror bên port đích thất bại: ${translatePgError(trunkResult.message)}`);
+      }
+    } catch (e) {
+      setError(`Đã lưu "Chuyển tiếp", nhưng tự tạo mirror bên port đích thất bại: ${e instanceof Error ? translatePgError(e.message) : String(e)}`);
+    }
+  }
+
   async function saveEdit() {
     if (!edit) return;
     if (edit.mergeEnabled && edit.secondPortNumber.trim() && !edit.secondPortId) {
@@ -988,44 +1032,9 @@ export default function PortTable({
         });
 
       // Tự tạo mirror trung kế-trung kế nếu "Chuyển tiếp" vừa lưu trỏ sang 1
-      // port trung kế THẬT khác đang trống (yêu cầu người dùng 2026-07-31,
-      // sửa CÙNG LÚC với mục 38/39 thay vì đợi có ca báo riêng — cùng 1 lỗ
-      // hổng: cơ chế này trước giờ chỉ chạy qua script dọn dữ liệu, chưa gắn
-      // UI). Không chặn việc lưu dù bước này lỗi — chỉ báo cho người dùng.
-      try {
-        const trunkResult = await autoCreateTrunkTrunkMirrorForCircuit(supabase, circuitId);
-        if (trunkResult.status === "occupied") {
-          // Bước 3/6 (yêu cầu người dùng 2026-08-02) — bên vừa lưu là chuẩn:
-          // tên khớp hệt -> tự liên kết ngay; khác tên -> xác nhận xóa bên
-          // đang chiếm rồi tạo lại đúng theo bên vừa lưu. Đối xứng
-          // autoMirrorAfterSave (DeviceCircuitList.tsx).
-          if (trunkResult.occupantCircuitName.trim() === circuitFields.name.trim()) {
-            const { error: linkErr } = await supabase
-              .from("circuits")
-              .update({ mirror_of_id: circuitId })
-              .eq("id", trunkResult.occupantCircuitId);
-            if (linkErr) setError(`Đã lưu "Chuyển tiếp", nhưng tự liên kết với luồng trung kế trùng tên thất bại: ${translatePgError(linkErr.message)}`);
-          } else {
-            const ok = confirm(
-              `Port ${trunkResult.rackCode} (${trunkResult.portNumbers.join(",")}) đang có luồng trung kế khác: "${
-                trunkResult.occupantCircuitName
-              }" — không trùng tên với luồng vừa lưu ("${circuitFields.name}").\n\nXÓA luồng trung kế đó và TẠO LẠI đúng theo luồng vừa lưu?`
-            );
-            if (ok) {
-              try {
-                const retry = await replaceOccupantAndCreateTrunkTrunkMirror(supabase, trunkResult.occupantCircuitId, circuitId);
-                if (retry.status === "error") setError(`Đã xóa luồng cũ, nhưng tạo lại thất bại: ${translatePgError(retry.message)}`);
-              } catch (e) {
-                setError(`Đã xóa luồng cũ, nhưng tạo lại thất bại: ${e instanceof Error ? translatePgError(e.message) : String(e)}`);
-              }
-            }
-          }
-        } else if (trunkResult.status === "error") {
-          setError(`Đã lưu "Chuyển tiếp", nhưng tự tạo mirror bên port đích thất bại: ${translatePgError(trunkResult.message)}`);
-        }
-      } catch (e) {
-        setError(`Đã lưu "Chuyển tiếp", nhưng tự tạo mirror bên port đích thất bại: ${e instanceof Error ? translatePgError(e.message) : String(e)}`);
-      }
+      // port trung kế THẬT khác đang trống (yêu cầu người dùng 2026-07-31) —
+      // tách thành hàm riêng (2026-12-17) để dùng lại ở confirmMove().
+      await autoTrunkTrunkMirrorAfterSave(circuitId, circuitFields.name, edit.circuitId ? ports.find((p) => p.circuit?.id === edit.circuitId)?.circuit?.mirrorOfId ?? null : null);
 
       // Tự đồng bộ TÊN sang luồng thiết bị ĐÃ liên kết — KHÔNG hỏi confirm()
       // nữa (yêu cầu người dùng 2026-08-02, bước 2/6: "chỉ đổi cách ghi/tên
@@ -1332,7 +1341,20 @@ export default function PortTable({
       // thiết bị nhập trước tự sinh mirror trung kế) hoặc là NGUỒN (1 luồng
       // thiết bị khác có mirrorOfId trỏ NGƯỢC LẠI về đây — ca luồng trung kế
       // nhập trước) — tra cả 2 chiều cho chắc, không giả định chỉ 1 chiều.
-      let linkedDeviceCircuitId = move.mirrorOfId;
+      // mirrorOfId có thể trỏ tới 1 luồng TRUNG KẾ khác (cặp trung kế-trung
+      // kế), không phải luồng thiết bị — phát hiện 2026-12-17: trước đây dùng
+      // thẳng mirrorOfId nên ghi nhầm device_position_next vào luồng trung kế
+      // đó. Chỉ nhận khi đúng là luồng thiết bị (device_id có giá trị).
+      let linkedDeviceCircuitId: string | null = null;
+      if (move.mirrorOfId) {
+        const { data: mirrorTarget } = await supabase
+          .from("circuits")
+          .select("id")
+          .eq("id", move.mirrorOfId)
+          .not("device_id", "is", null)
+          .maybeSingle();
+        linkedDeviceCircuitId = mirrorTarget?.id ?? null;
+      }
       if (!linkedDeviceCircuitId) {
         const { data: mirrorRow } = await supabase
           .from("circuits")
@@ -1388,6 +1410,33 @@ export default function PortTable({
           const { error: transitErr } = await supabase.from("transit_links").delete().in("id", sourceTransitLinkIds);
           if (transitErr) throw transitErr;
         }
+      }
+
+      // Đầu xa CHƯA có thì tạo mới + liên kết (yêu cầu người dùng 2026-12-17:
+      // "nếu edit hoặc chuyển luồng mà tọa độ đầu xa chưa có thì mình tạo mới
+      // và liên kết cũng như đưa vào thư viện vị trí thiết bị nếu là đầu xa
+      // thiết bị tại ADN1") — trước đây confirmMove() chỉ cập nhật luồng thiết
+      // bị ĐÃ liên kết (ở trên), không tạo gì khi đầu xa chưa tồn tại, khác
+      // saveEdit() đã làm đủ từ Mục 113. Dùng lại ĐÚNG 2 hàm saveEdit() đang
+      // dùng, với port ĐÍCH (vị trí mới của luồng):
+      //   - Chuyển tiếp trỏ tới thiết bị ADN1 -> hỏi tạo thiết bị nếu chưa có,
+      //     đưa vào Thư viện vị trí thiết bị, tạo luồng bên Hồ sơ đấu nối +
+      //     liên kết (bỏ qua nếu đã có luồng thiết bị liên kết — đã cập nhật
+      //     "Vị trí ODF (tiếp theo)" của nó ở trên rồi).
+      //   - Chuyển tiếp trỏ thẳng tới port trung kế khác -> tạo/liên kết
+      //     mirror trung kế-trung kế.
+      if (sourceTransitText) {
+        const movingCircuit = ports.find((p) => p.circuit?.id === move.circuitId)?.circuit ?? null;
+        if (!linkedDeviceCircuitId) {
+          await maybeStandardizeTransitDevice(sourceTransitText, {
+            trunkCircuitId: move.circuitId,
+            activePortIds: destPortIds,
+            circuitName: move.circuitName,
+            interfaceType: movingCircuit?.interfaceType ?? null,
+            counterpartText: movingCircuit?.counterpartText ?? null,
+          });
+        }
+        await autoTrunkTrunkMirrorAfterSave(move.circuitId, move.circuitName, move.mirrorOfId);
       }
 
       refreshAndThen(() => setMove(null));

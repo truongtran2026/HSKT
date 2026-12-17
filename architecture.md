@@ -6259,3 +6259,39 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
     ODF2/10 port 43,44 -> "ODF 5/9 (17,18) - ADN1.IDC#1 (1/0/1)"); cặp thiết
     bị-thiết bị IDC#2 (2/2/1) -> IDC#1 (9/9/9) đổi đúng "next" bên kia thành
     "ODF 5/9 (33,34) - IDC#1 (9/9/9)"; cổng bận (IDC#1 8/2/1) bị chặn.
+
+## 117. Sửa/Chuyển luồng: đầu xa chưa có thì tự tạo + liên kết + đưa vào thư viện (2026-12-17)
+
+- **Yêu cầu người dùng**: "nếu edit hoặc chuyển luồng mà tọa độ đầu xa chưa
+  có thì mình tạo mới và liên kết cũng như đưa vào thư viện vị trí thiết bị
+  nếu là đầu xa thiết bị tại ADN1".
+- **Rà 4 thao tác**: "Sửa" ở cả 2 hồ sơ ĐÃ làm đủ từ trước (`saveEdit()`:
+  `maybeStandardizeTransitDevice` + `autoTrunkTrunkMirror...` bên trung kế —
+  Mục 113; `resolveOrCreateNextDevice` + `maybeGrowLibrary` +
+  `autoMirrorAfterSave` bên đấu nối — Mục 38/39/54). THIẾU ở 2 thao tác chuyển:
+  - **"Chuyển tuyến" (`PortTable.tsx` `confirmMove()`)**: chỉ cập nhật luồng
+    thiết bị ĐÃ liên kết, không tạo gì khi đầu xa chưa có. Thêm ở cuối hàm
+    (sau bước hỏi xóa nguồn): nếu chưa có luồng thiết bị liên kết thì gọi
+    `maybeStandardizeTransitDevice()` với port ĐÍCH (hỏi tạo thiết bị ADN1 nếu
+    chưa có, thư viện, tạo luồng Hồ sơ đấu nối + liên kết); rồi gọi
+    `autoTrunkTrunkMirrorAfterSave()` (Chuyển tiếp trỏ thẳng port trung kế).
+  - **"Chuyển port" (`DeviceCircuitList.tsx`)**: thêm
+    `ensureFarEndAfterPortMove()` chạy sau khi chuyển — đầu xa là thiết bị ADN1
+    thì `resolveOrCreateNextDevice` + `maybeGrowLibrary` (thiết bị/Trib/ODF đầu
+    xa), rồi `autoMirrorAfterSave` (tạo/liên kết đầu xa thiết bị hoặc trung kế).
+- **Tách hàm** `autoTrunkTrunkMirrorAfterSave(circuitId, name, currentMirrorOfId)`
+  từ khối có sẵn trong `saveEdit()` (PortTable) để dùng chung. Thêm chốt: nếu
+  luồng đang chiếm port đầu xa CHÍNH LÀ luồng mà luồng này đang trỏ
+  `mirror_of_id` tới (đã liên kết chiều ngược lại) thì không gắn thêm chiều
+  kia — trước đây có thể tạo 2 luồng trỏ `mirror_of_id` vào nhau.
+- **Sửa lỗi cũ phát hiện khi rà** (`confirmMove()`): `move.mirrorOfId` được
+  dùng thẳng làm "luồng thiết bị liên kết" — nếu luồng trung kế đang là
+  mirror của 1 luồng TRUNG KẾ khác thì ghi nhầm `device_position_next` vào
+  luồng trung kế đó. Giờ chỉ nhận khi `device_id` có giá trị.
+- **Dữ liệu tồn đọng (CHƯA xử lý, chờ người dùng quyết)**: rà chỉ đọc thấy 35
+  luồng trung kế có Chuyển tiếp "<ODF> - ADN1.<thiết bị> (<Trib>)" trỏ tới
+  thiết bị ĐÃ có nhưng Hồ sơ đấu nối chưa có luồng ở Trib đó (một phần có thể
+  do Trib ghi khác hệ ký hiệu, vd "et-7/1/2" vs "7/1/2" — không nên tạo hàng
+  loạt mù). Nút "Quét & lấp đầy" ở /data-quality hiện chưa quét chiều trung
+  kế → thiết bị.
+- `npx tsc --noEmit` + `npm run build` sạch. Chưa bấm thử trên UI.

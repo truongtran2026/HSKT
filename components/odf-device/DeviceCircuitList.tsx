@@ -1276,6 +1276,35 @@ export default function DeviceCircuitList({
     setError(null);
   }
 
+  // Sau khi "Chuyển port" xong: đầu xa ("Vị trí ODF (tiếp theo)") CHƯA có thì
+  // tạo mới + liên kết, và đưa thiết bị đầu xa vào Thư viện vị trí thiết bị
+  // (yêu cầu người dùng 2026-12-17: "nếu edit hoặc chuyển luồng mà tọa độ đầu
+  // xa chưa có thì mình tạo mới và liên kết cũng như đưa vào thư viện vị trí
+  // thiết bị nếu là đầu xa thiết bị tại ADN1"). saveEdit() đã làm đủ việc này
+  // từ trước — ở đây gọi lại ĐÚNG các hàm saveEdit() dùng, với "Vị trí ODF
+  // (tiếp theo)" hiện có của luồng (chuyển port không đổi đầu xa):
+  //   - Đầu xa là THIẾT BỊ ADN1: hỏi tạo thiết bị nếu chưa có
+  //     (resolveOrCreateNextDevice), đưa (thiết bị, Trib, ODF) đầu xa vào thư
+  //     viện (maybeGrowLibrary).
+  //   - autoMirrorAfterSave: đầu xa chưa có luồng thì tạo + liên kết (cả loại
+  //     thiết bị-thiết bị lẫn thiết bị-ODF trung kế); đã có cùng tên thì tự
+  //     liên kết; khác tên thì hỏi trước khi thay.
+  async function ensureFarEndAfterPortMove(circuitId: string, circuitName: string, positionNext: string | null) {
+    if (!positionNext?.trim()) return;
+    const nextSplit = splitPositionNextForEdit(positionNext, trunkPorts);
+    const { isCableMode } = validatePositionNext(nextSplit.odf, nextSplit.trib);
+    if (!isCableMode && nextSplit.device.trim() && nextSplit.trib.trim()) {
+      const resolution = await resolveOrCreateNextDevice(nextSplit.device);
+      if (resolution.status === "resolved") {
+        const conflict = await maybeGrowLibrary(resolution.deviceName, nextSplit.trib, nextSplit.odf);
+        if (conflict) setLibraryGrowWarning(conflict);
+      } else if (resolution.status === "error") {
+        setError(`Đã chuyển port, nhưng tạo thiết bị đầu xa "${nextSplit.device}" thất bại: ${translatePgError(resolution.message)}`);
+      }
+    }
+    await autoMirrorAfterSave(circuitId, circuitName);
+  }
+
   function openPortMove(c: DeviceCircuitRow) {
     setPortMoveId(c.id);
     setPortMoveWarnings([]);
@@ -2805,9 +2834,15 @@ export default function DeviceCircuitList({
               devices={devices}
               tribOptionsFor={tribOptionsForDevice}
               onCancel={() => setPortMoveId(null)}
-              onDone={(warnings) => {
+              onDone={async (warnings, newName) => {
                 setPortMoveId(null);
                 setPortMoveWarnings(warnings);
+                setBusy(true);
+                try {
+                  await ensureFarEndAfterPortMove(moving.id, newName, moving.devicePositionNext);
+                } finally {
+                  setBusy(false);
+                }
                 setHighlightId(moving.id);
                 setTimeout(() => setHighlightId(null), 5000);
                 router.refresh();
