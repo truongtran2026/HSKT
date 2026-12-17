@@ -6,6 +6,8 @@ import { derivePortStatus } from "@/lib/portStatus";
 import { type RackListItem } from "@/components/odf-trunk/RackListTable";
 import TrunkRackListPanel from "@/components/odf-trunk/TrunkRackListPanel";
 import TransitFormatWarning from "@/components/odf-trunk/TransitFormatWarning";
+import AddTrunkRackForm from "@/components/odf-trunk/AddTrunkRackForm";
+import { getAdn1StationId } from "@/lib/devices";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -104,12 +106,18 @@ function TransitWarningSkeleton() {
 
 export default async function OdfTrunkPage() {
   const supabase = await createSupabaseServerClient();
-  const racks = await getRacks(supabase);
+  const [racks, stationId] = await Promise.all([getRacks(supabase), getAdn1StationId(supabase)]);
 
   return (
     <div>
       <h1 className="text-2xl font-bold text-primary-800">Hồ sơ ODF Trung kế</h1>
       <p className="text-slate-500 mt-1">Bấm vào 1 rack để xem/sửa chi tiết từng port.</p>
+
+      {/* Thêm ODF trung kế mới (yêu cầu người dùng 2026-12-17) — đối xứng
+          "+ Thêm rack mới" bên /odf-device, xem AddTrunkRackForm.tsx. */}
+      <div className="mt-4">
+        <AddTrunkRackForm stationId={stationId} />
+      </div>
 
       <div className="mt-6">
         <Suspense fallback={<TransitWarningSkeleton />}>

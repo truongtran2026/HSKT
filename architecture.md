@@ -6295,3 +6295,25 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   loạt mù). Nút "Quét & lấp đầy" ở /data-quality hiện chưa quét chiều trung
   kế → thiết bị.
 - `npx tsc --noEmit` + `npm run build` sạch. Chưa bấm thử trên UI.
+
+## 118. ODF trung kế — nút "+ Thêm ODF trung kế" (2026-12-17)
+
+- **Người dùng hỏi**: "ngày xưa có viết tính năng thêm ODF trung kế mà, sao
+  giờ không thấy". Rà code + lịch sử Git: CHƯA từng có — chỉ có "+ Thêm rack
+  mới" cho ODF/DDF THIẾT BỊ (`AddDeviceRackForm.tsx`, 2026-07-28, lúc đó cố ý
+  không làm cho trung kế) và "Thêm port"/"+ Thêm Block ƯC" cho rack trung kế
+  ĐÃ có (`RackAdminPanel.tsx`). Rack ODF1/15 thiếu hồi đó được thêm bằng
+  script (Mục 12). Người dùng đồng ý làm mới.
+- **`components/odf-trunk/AddTrunkRackForm.tsx`** (mới), gắn đầu trang
+  `/odf-trunk` (operator/admin qua `RoleGate`). Cùng khuôn `AddDeviceRackForm`,
+  khác: `domain='trunk'`; bắt buộc **Tên tuyến cáp** (`cable_route_name`);
+  `fiber_number = port_number` mặc định (như `RackAdminPanel` tạo port trung
+  kế — sửa sau bằng "Sửa Sợi", Mục 112); **Loại ODF tự gợi ý** theo quy tắc
+  `deriveOdfType` (mục 7: ODF1/x trừ 1/14, ODF2/x, ODF6/x = Hàn nối; còn lại
+  Phân phối), đổi tay được; **mã tự chuẩn hóa** về dạng không khoảng trắng như
+  mọi rack thật trong DB (`normalizeTrunkRackCode`: "ODF 2/13"/"odf2/13"/
+  "2/13" -> "ODF2/13"); chặn trùng mã với cả rack thiết bị (+ UNIQUE ở DB,
+  migration 20260804000001); `confirm()` trước khi tạo; tạo port lỗi thì xóa
+  rack rỗng vừa tạo (chỉ có tác dụng với admin — RLS chỉ admin xóa racks).
+  Tạo xong chuyển thẳng tới trang chi tiết ODF mới.
+- `npx tsc --noEmit` + `npm run build` sạch. Chưa bấm thử trên UI.
