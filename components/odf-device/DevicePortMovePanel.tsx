@@ -4,6 +4,9 @@ import { useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { translatePgError } from "@/lib/translatePgError";
 import { planDevicePortMove, applyDevicePortMove, suggestRenamedCircuitName } from "@/lib/devicePortMove";
+import { deviceCategoryLabel, type DeviceRow } from "@/lib/devices";
+import { normalizeDeviceNameKey, normalizeDevicePositionKey } from "@/lib/deviceNotes";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import type { DeviceCircuitRow } from "@/lib/deviceCircuits";
 import type { TrunkPortRow } from "@/lib/trunkPorts";
 import type { DevicePositionMapRow } from "@/lib/devicePositionMap";
@@ -18,7 +21,8 @@ export default function DevicePortMovePanel({
   circuits,
   trunkPorts,
   devicePositionMap,
-  tribOptions,
+  devices,
+  tribOptionsFor,
   onDone,
   onCancel,
 }: {
@@ -26,12 +30,24 @@ export default function DevicePortMovePanel({
   circuits: DeviceCircuitRow[];
   trunkPorts: TrunkPortRow[];
   devicePositionMap: DevicePositionMapRow[];
-  /** Gợi ý Trib của thiết bị lấy từ Thư viện vị trí thiết bị. */
-  tribOptions: string[];
+  /** Danh mục thiết bị ADN1 — để chọn thiết bị đích khi cắm sang thiết bị khác. */
+  devices: DeviceRow[];
+  /** Gợi ý Trib của 1 thiết bị, lấy từ Thư viện vị trí thiết bị. */
+  tribOptionsFor: (deviceName: string | null) => string[];
   /** warnings: lỗi ở bước phụ (luồng chính đã đổi xong). */
   onDone: (warnings: string[]) => void;
   onCancel: () => void;
 }) {
+  // Thiết bị đích — mặc định chính thiết bị hiện tại (ca hay gặp nhất: chỉ
+  // đổi cổng trên cùng thiết bị); đổi sang thiết bị khác khi sợi nhảy được cắm
+  // sang hẳn 1 thiết bị khác (yêu cầu người dùng bổ sung 2026-12-17).
+  const [targetDeviceId, setTargetDeviceId] = useState(circuit.deviceId ?? "");
+  const targetDevice = devices.find((d) => d.id === targetDeviceId) ?? null;
+  const deviceChanged = !!targetDevice && targetDevice.id !== circuit.deviceId;
+  const deviceItems = useMemo(
+    () => devices.map((d) => ({ value: d.id, label: d.name, group: deviceCategoryLabel(d.category) })),
+    [devices]
+  );
   const [newTrib, setNewTrib] = useState("");
   // Tên luồng tự gợi ý theo Trib mới cho tới khi người dùng tự gõ tên — gõ
   // rồi thì giữ nguyên chữ người dùng gõ, không ghi đè nữa.
@@ -41,30 +57,51 @@ export default function DevicePortMovePanel({
   const [error, setError] = useState<string | null>(null);
 
   const suggestedName = useMemo(
-    () => (circuit.deviceName ? suggestRenamedCircuitName(circuit.name, circuit.deviceName, circuit.tribText ?? "", newTrib) : null),
-    [circuit, newTrib]
+    () =>
+      circuit.deviceName
+        ? suggestRenamedCircuitName(circuit.name, circuit.deviceName, circuit.tribText ?? "", newTrib, deviceChanged ? targetDevice?.name : null)
+        : null,
+    [circuit, newTrib, deviceChanged, targetDevice]
   );
   const newName = nameTouched ? typedName : (suggestedName ?? circuit.name);
 
   const planResult = useMemo(
-    () => (newTrib.trim() ? planDevicePortMove({ circuit, newTrib, newName, circuits, trunkPorts, devicePositionMap }) : null),
-    [circuit, newTrib, newName, circuits, trunkPorts, devicePositionMap]
+    () =>
+      newTrib.trim()
+        ? planDevicePortMove({
+            circuit,
+            newDevice: targetDevice ? { id: targetDevice.id, name: targetDevice.name } : null,
+            newTrib,
+            newName,
+            circuits,
+            trunkPorts,
+            devicePositionMap,
+          })
+        : null,
+    [circuit, targetDevice, newTrib, newName, circuits, trunkPorts, devicePositionMap]
   );
   const plan = planResult?.ok ? planResult.plan : null;
+  // Dòng thư viện bị xóa là của CỔNG MỚI (ghi ODF khác — lỗi thời) hay của
+  // cổng cũ (thừa vì cổng mới đã có đúng dòng) — chỉ để ghi chú cho dễ hiểu.
+  const isNewPortRow = (r: DevicePositionMapRow) =>
+    !!plan &&
+    normalizeDeviceNameKey(r.deviceName) === normalizeDeviceNameKey(plan.newDeviceName) &&
+    normalizeDevicePositionKey(r.devicePosition ?? "") === normalizeDevicePositionKey(plan.newTrib);
 
   // Trib gợi ý: bỏ Trib hiện tại + Trib đang có luồng khác dùng (không chọn
   // được — sẽ bị chặn), để danh sách chỉ còn các cổng thật sự chuyển sang được.
   const freeTribOptions = useMemo(() => {
-    const used = new Set(
-      circuits.filter((o) => o.deviceId && o.deviceId === circuit.deviceId).map((o) => (o.tribText ?? "").trim().toLowerCase())
-    );
-    return tribOptions.filter((t) => !used.has(t.trim().toLowerCase()));
-  }, [circuits, circuit.deviceId, tribOptions]);
+    const deviceId = targetDevice?.id ?? circuit.deviceId;
+    const used = new Set(circuits.filter((o) => o.deviceId && o.deviceId === deviceId).map((o) => (o.tribText ?? "").trim().toLowerCase()));
+    return tribOptionsFor(targetDevice?.name ?? circuit.deviceName).filter((t) => !used.has(t.trim().toLowerCase()));
+  }, [circuits, circuit.deviceId, circuit.deviceName, targetDevice, tribOptionsFor]);
 
   async function confirmMove() {
     if (!plan) return;
     const lines = [
-      `Chuyển luồng "${plan.oldName}" từ cổng ${plan.oldTrib} sang ${plan.newTrib} trên ${plan.deviceName}?`,
+      plan.deviceChanged
+        ? `Chuyển luồng "${plan.oldName}" từ ${plan.oldDeviceName} (${plan.oldTrib}) sang ${plan.newDeviceName} (${plan.newTrib})?`
+        : `Chuyển luồng "${plan.oldName}" từ cổng ${plan.oldTrib} sang ${plan.newTrib} trên ${plan.oldDeviceName}?`,
       "",
       `Vị trí ODF (thiết bị) và đầu xa giữ nguyên. Sẽ cập nhật: luồng này` +
         (plan.library.updateRows.length + plan.library.deleteRows.length + (plan.library.insertRow ? 1 : 0) > 0 ? ", thư viện vị trí" : "") +
@@ -90,20 +127,25 @@ export default function DevicePortMovePanel({
 
   return (
     <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50/60 p-4">
-      <p className="text-sm font-medium text-amber-900">Chuyển port trên thiết bị (đổi Trib)</p>
+      <p className="text-sm font-medium text-amber-900">Chuyển port (đổi cổng / đổi thiết bị)</p>
       <p className="mt-1 text-xs text-amber-800">
-        Dùng khi cắm lại sợi nhảy sang cổng khác trên cùng thiết bị: <b>Vị trí ODF (thiết bị)</b> và <b>đầu xa</b> giữ nguyên,
-        chỉ đổi Trib — kéo theo Tên luồng, Thư viện vị trí thiết bị, "Chuyển tiếp" bên ODF trung kế và các luồng đã liên kết.
+        Dùng khi cắm lại sợi nhảy sang cổng khác — trên cùng thiết bị hoặc sang thiết bị khác: <b>Vị trí ODF (thiết bị)</b> và{" "}
+        <b>đầu xa</b> giữ nguyên, chỉ đổi Thiết bị/Trib — kéo theo Tên luồng, Thư viện vị trí thiết bị, &quot;Chuyển tiếp&quot; bên
+        ODF trung kế và các luồng đã liên kết.
       </p>
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="text-xs text-slate-500">
-          Thiết bị
-          <div className="input mt-1 flex items-center bg-slate-100 text-slate-600">{circuit.deviceName ?? "(chưa xác định)"}</div>
+          Hiện tại
+          <div className="input mt-1 flex items-center bg-slate-100 text-slate-600">
+            {circuit.deviceName ?? "(chưa xác định)"} ({circuit.tribText ?? "—"})
+          </div>
         </div>
         <div className="text-xs text-slate-500">
-          Trib hiện tại
-          <div className="input mt-1 flex items-center bg-slate-100 text-slate-600">{circuit.tribText ?? "—"}</div>
+          Thiết bị mới {deviceChanged ? <span className="font-medium text-amber-700">(đổi thiết bị)</span> : "(mặc định: giữ nguyên)"}
+          <div className="mt-1">
+            <SearchableSelect items={deviceItems} value={targetDeviceId} onChange={setTargetDeviceId} placeholder="-- Chọn thiết bị --" />
+          </div>
         </div>
         <label className="text-xs text-slate-500">
           Trib mới (port trên thiết bị)
@@ -137,7 +179,9 @@ export default function DevicePortMovePanel({
           />
           {newTrib.trim() && !nameTouched && !suggestedName && (
             <span className="mt-1 block text-[11px] text-amber-700">
-              Không tìm thấy &quot;({circuit.tribText})&quot; trong tên luồng để tự thay — sửa tay nếu tên có ghi cổng.
+              {deviceChanged
+                ? `Không tìm thấy "${circuit.deviceName} (${circuit.tribText})" trong tên luồng để tự thay — sửa tay tên luồng.`
+                : `Không tìm thấy "(${circuit.tribText})" trong tên luồng để tự thay — sửa tay nếu tên có ghi cổng.`}
             </span>
           )}
         </label>
@@ -150,7 +194,19 @@ export default function DevicePortMovePanel({
           <p className="font-medium text-slate-800">Sẽ cập nhật:</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             <li>
-              Luồng này: Trib <b>{plan.oldTrib}</b> → <b>{plan.newTrib}</b>
+              Luồng này:{" "}
+              {plan.deviceChanged ? (
+                <>
+                  {plan.oldDeviceName} ({plan.oldTrib}) →{" "}
+                  <b>
+                    {plan.newDeviceName} ({plan.newTrib})
+                  </b>
+                </>
+              ) : (
+                <>
+                  Trib <b>{plan.oldTrib}</b> → <b>{plan.newTrib}</b>
+                </>
+              )}
               {plan.newName !== plan.oldName.trim() && (
                 <>
                   ; Tên &quot;{plan.oldName}&quot; → &quot;<b>{plan.newName}</b>&quot;
@@ -159,7 +215,12 @@ export default function DevicePortMovePanel({
             </li>
             {plan.library.updateRows.map((r) => (
               <li key={`u-${r.id}`}>
-                Thư viện vị trí: {r.deviceName} — {r.devicePosition} → <b>{plan.newTrib}</b> (ODF {r.odfPosition ?? "—"} giữ nguyên)
+                Thư viện vị trí: {r.deviceName} — {r.devicePosition} →{" "}
+                <b>
+                  {plan.deviceChanged ? `${plan.newDeviceName} — ` : ""}
+                  {plan.newTrib}
+                </b>{" "}
+                (ODF {r.odfPosition ?? "—"} giữ nguyên)
               </li>
             ))}
             {plan.library.insertRow && (
@@ -171,7 +232,7 @@ export default function DevicePortMovePanel({
             {plan.library.deleteRows.map((r) => (
               <li key={`d-${r.id}`} className="text-amber-800">
                 Thư viện vị trí: <b>xóa</b> dòng cũ {r.deviceName} — {r.devicePosition} → {r.odfPosition ?? "—"}
-                {normalizeTrib(r.devicePosition) === normalizeTrib(plan.newTrib) ? " (cổng mới nay ra ODF của luồng này)" : " (đã có dòng đúng cho cổng mới)"}
+                {isNewPortRow(r) ? " (cổng mới nay ra ODF của luồng này)" : " (thừa — đã có dòng đúng cho cổng mới)"}
               </li>
             ))}
             {plan.trunkChanges.map((g) => (
@@ -202,7 +263,9 @@ export default function DevicePortMovePanel({
             ))}
           </ul>
           {plan.trunkChanges.length === 0 && plan.deviceChanges.length === 0 && (
-            <p className="mt-1 text-slate-500">Không có &quot;Chuyển tiếp&quot;/luồng nào khác đang ghi cổng {plan.oldTrib} của thiết bị này.</p>
+            <p className="mt-1 text-slate-500">
+              Không có &quot;Chuyển tiếp&quot;/luồng nào khác đang ghi {plan.oldDeviceName} ({plan.oldTrib}).
+            </p>
           )}
         </div>
       )}
@@ -221,6 +284,3 @@ export default function DevicePortMovePanel({
   );
 }
 
-function normalizeTrib(s: string | null): string {
-  return (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-}

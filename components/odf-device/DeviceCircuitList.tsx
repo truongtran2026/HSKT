@@ -2802,7 +2802,8 @@ export default function DeviceCircuitList({
               circuits={circuits}
               trunkPorts={trunkPorts}
               devicePositionMap={devicePositionMap}
-              tribOptions={tribOptionsForDevice(moving.deviceName)}
+              devices={devices}
+              tribOptionsFor={tribOptionsForDevice}
               onCancel={() => setPortMoveId(null)}
               onDone={(warnings) => {
                 setPortMoveId(null);

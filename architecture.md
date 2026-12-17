@@ -6240,3 +6240,22 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   sang cổng đang bận (10/0/2) bị chặn đúng. `npx tsc --noEmit` + `npm run
   build` sạch. CHƯA bấm thử trên UI thật (không có trình duyệt tự động trong
   phiên) — người dùng tự thử ca IDC#2 trước khi tin tưởng hoàn toàn.
+- **Bổ sung cùng ngày — chuyển sang cổng của THIẾT BỊ KHÁC** (người dùng chỉ
+  ra thiếu sót: sợi nhảy có thể cắm sang hẳn 1 thiết bị khác, vd ADN1.IDC#2
+  (2/0/2) -> ADN1.IDC#1 (1/0/1), ODF + đầu xa vẫn giữ nguyên):
+  - Khung "Chuyển port" thêm ô chọn **Thiết bị mới** (`SearchableSelect`,
+    nhóm theo Lĩnh vực, mặc định = thiết bị hiện tại). Gợi ý Trib + chặn
+    cổng bận tính theo thiết bị đích.
+  - `planDevicePortMove()` nhận thêm `newDevice`; bước 1 ghi thêm
+    `circuits.device_id`; thư viện đổi cả `device_name` (chỉ khi đổi thiết
+    bị); Chuyển tiếp/"next" thay cả tên thiết bị.
+  - `restyleDeviceName()` — tên thiết bị mới được ghi theo ĐÚNG kiểu viết
+    đang có ở từng chỗ (có "AĐN1."/"ADN1." thì giữ đúng tiền tố đó, viết trơn
+    thì viết trơn). `suggestRenamedCircuitName()` khi đổi thiết bị bắt buộc
+    tìm được đúng cụm "<thiết bị cũ> (<Trib cũ>)" mới thay, không thì để
+    người dùng tự sửa tên.
+  - Dry-run dữ liệu thật: IDC#2 (2/0/2) -> IDC#1 (1/0/1) ra đúng (tên
+    "...AĐN1.IDC#1 (1/0/1)", thư viện IDC#2|2/0/2 -> IDC#1|1/0/1, Chuyển tiếp
+    ODF2/10 port 43,44 -> "ODF 5/9 (17,18) - ADN1.IDC#1 (1/0/1)"); cặp thiết
+    bị-thiết bị IDC#2 (2/2/1) -> IDC#1 (9/9/9) đổi đúng "next" bên kia thành
+    "ODF 5/9 (33,34) - IDC#1 (9/9/9)"; cổng bận (IDC#1 8/2/1) bị chặn.
