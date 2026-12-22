@@ -30,6 +30,8 @@ import {
   type RelatedCircuitRef,
 } from "@/lib/devicePositionMap";
 import type { DeviceRow } from "@/lib/devices";
+import { fetchDeviceCircuits } from "@/lib/deviceCircuits";
+import { planDevicePortMove, applyDevicePortMove, suggestRenamedCircuitName, type DevicePortMovePlan } from "@/lib/devicePortMove";
 
 type SortKey = "deviceName" | "devicePosition" | "odfPosition";
 
@@ -225,6 +227,11 @@ export default function DevicePositionMapClient({
     editDraft?: Draft; // chỉ có khi action="edit" — dữ liệu đã validate xong, chờ xác nhận cascade rồi mới lưu
     matches: RelatedCircuitRef[];
     selectedIds: Set<string>;
+    // Chỉ có khi Sửa ĐỔI Trib (hoặc đổi thiết bị) của 1 dòng đang có luồng
+    // chạy ở đúng thiết bị/Trib đó — kế hoạch "Chuyển port" cho từng luồng
+    // (xem prepareLibraryPortMove). error: không lập được kế hoạch (vd cổng
+    // mới đang có luồng khác) -> không cho chọn lựa chọn này.
+    portMove?: { plans: DevicePortMovePlan[]; error: string | null };
   }
   const [relatedCircuitsPrompt, setRelatedCircuitsPrompt] = useState<RelatedCircuitsPrompt | null>(null);
   const [circuitCheckBusy, setCircuitCheckBusy] = useState(false);
@@ -615,11 +622,65 @@ export default function DevicePositionMapClient({
       }
       setCircuitCheckBusy(false);
       if (matches.length > 0) {
-        setRelatedCircuitsPrompt({ action: "edit", row: oldRow, editDraft, matches, selectedIds: new Set() });
+        const portMove = await prepareLibraryPortMove(oldRow, validated.canonicalDeviceName, editDraft, matches);
+        setRelatedCircuitsPrompt({ action: "edit", row: oldRow, editDraft, matches, selectedIds: new Set(), portMove: portMove ?? undefined });
         return;
       }
     }
     await performSaveEdit(editId, validated.canonicalDeviceName, editDraft);
+  }
+
+  // Sửa dòng thư viện mà ĐỔI Trib (hoặc đổi thiết bị) trong khi đang có luồng
+  // chạy ở đúng thiết bị/Trib cũ (người dùng phát hiện 2026-12-22, ca
+  // ADN1.PSS24X#1 RMT3 S1-21 -> S1-1-21 @ ODF 3/19 (05,06): thư viện đổi xong
+  // nhưng luồng vẫn ghi Trib cũ — "hai cái ko ăn nhập với nhau"). Trước đây
+  // panel cảnh báo chỉ có lựa chọn cập nhật VỊ TRÍ ODF trên luồng
+  // (applyLibraryOdfChangeToCircuits), không có gì kéo TRIB theo. Đổi Trib ở
+  // thư viện về bản chất CHÍNH LÀ "Chuyển port" (lib/devicePortMove.ts, Mục
+  // 116) — dùng lại đúng kế hoạch đó cho từng luồng "own", để đổi luôn Tên
+  // luồng, "Chuyển tiếp" bên ODF trung kế và "Vị trí ODF (tiếp theo)" của
+  // luồng thiết bị khác đang ghi Trib cũ — không viết logic thứ 2.
+  // Trả null khi Trib/thiết bị KHÔNG đổi (chỉ đổi ODF) hoặc không có luồng
+  // "own" nào (chỉ có luồng thiết bị khác trỏ tới ODF này).
+  async function prepareLibraryPortMove(
+    oldRow: DevicePositionMapRow,
+    newCanonicalDeviceName: string,
+    d: Draft,
+    matches: RelatedCircuitRef[]
+  ): Promise<{ plans: DevicePortMovePlan[]; error: string | null } | null> {
+    const deviceChanged = normalizeDeviceNameKey(oldRow.deviceName) !== normalizeDeviceNameKey(newCanonicalDeviceName);
+    const tribChanged = normalizeDevicePositionKey(oldRow.devicePosition ?? "") !== normalizeDevicePositionKey(d.devicePosition);
+    const ownIds = matches.filter((m) => m.side === "own").map((m) => m.id);
+    if ((!deviceChanged && !tribChanged) || ownIds.length === 0) return null;
+    try {
+      const allCircuits = await fetchDeviceCircuits(supabase);
+      const newDevice = deviceChanged ? devices.find((x) => normalizeDeviceNameKey(x.name) === normalizeDeviceNameKey(newCanonicalDeviceName)) : null;
+      if (deviceChanged && !newDevice) {
+        return { plans: [], error: `Chưa có thiết bị "${newCanonicalDeviceName}" trong Danh mục thiết bị — thêm thiết bị trước rồi mới chuyển luồng sang được.` };
+      }
+      const plans: DevicePortMovePlan[] = [];
+      for (const id of ownIds) {
+        const c = allCircuits.find((x) => x.id === id);
+        if (!c || !c.deviceName) continue;
+        const newTrib = d.devicePosition.trim();
+        const newName =
+          suggestRenamedCircuitName(c.name, c.deviceName, c.tribText ?? "", newTrib, newDevice ? newDevice.name : null) ?? c.name;
+        const result = planDevicePortMove({
+          circuit: c,
+          newDevice: newDevice ? { id: newDevice.id, name: newDevice.name } : null,
+          newTrib,
+          newName,
+          circuits: allCircuits,
+          trunkPorts,
+          devicePositionMap: rows,
+        });
+        if (!result.ok) return { plans: [], error: result.error };
+        plans.push(result.plan);
+      }
+      return { plans, error: null };
+    } catch (e) {
+      return { plans: [], error: e instanceof Error ? translatePgError(e.message) : String(e) };
+    }
   }
 
   async function performDeleteRow(r: DevicePositionMapRow) {
@@ -687,7 +748,7 @@ export default function DevicePositionMapClient({
   // (chỉ có ở action="edit" — action="delete" không có "giá trị mới" nào để
   // cập nhật theo), xóa các luồng đã tick trước khi Sửa/Xóa thư viện, hoặc
   // hủy toàn bộ (không đụng gì).
-  async function resolveRelatedCircuitsPrompt(mode: "onlyLibrary" | "updateCircuits" | "withCircuits" | "cancel") {
+  async function resolveRelatedCircuitsPrompt(mode: "onlyLibrary" | "updateCircuits" | "movePort" | "withCircuits" | "cancel") {
     const prompt = relatedCircuitsPrompt;
     if (!prompt) return;
     if (mode === "cancel") {
@@ -700,6 +761,19 @@ export default function DevicePositionMapClient({
         await deleteCircuitsCascade([...prompt.selectedIds]);
       } else if (mode === "updateCircuits" && prompt.action === "edit" && prompt.editDraft) {
         await applyLibraryOdfChangeToCircuits(supabase, prompt.matches, prompt.editDraft.odfPosition.trim());
+      } else if (mode === "movePort" && prompt.action === "edit" && prompt.editDraft && prompt.portMove && !prompt.portMove.error) {
+        // Chuyển port từng luồng (đổi Trib/thiết bị + Tên + Chuyển tiếp +
+        // luồng liên quan; cũng tự đổi luôn dòng thư viện này) — rồi nếu ODF
+        // CŨNG đổi trong cùng lần sửa thì cập nhật thêm phần ODF trên luồng.
+        const warnings: string[] = [];
+        for (const plan of prompt.portMove.plans) {
+          const r = await applyDevicePortMove(supabase, plan);
+          warnings.push(...r.warnings);
+        }
+        const odfChanged =
+          normalizeDevicePositionKey(prompt.row.odfPosition ?? "") !== normalizeDevicePositionKey(prompt.editDraft.odfPosition);
+        if (odfChanged) await applyLibraryOdfChangeToCircuits(supabase, prompt.matches, prompt.editDraft.odfPosition.trim());
+        if (warnings.length > 0) setError(`Đã chuyển port luồng, nhưng có bước phụ chưa xong: ${warnings.join(" | ")}`);
       }
     } catch (e) {
       setBusy(false);
@@ -913,6 +987,7 @@ export default function DevicePositionMapClient({
     editDraft?: Draft;
     matches: RelatedCircuitRef[];
     selectedIds: Set<string>;
+    portMove?: { plans: DevicePortMovePlan[]; error: string | null };
   }) {
     const actionLabel = prompt.action === "delete" ? "Xóa" : "Sửa";
     return (
@@ -935,8 +1010,57 @@ export default function DevicePositionMapClient({
           ))}
         </div>
         <p className="mt-2 text-xs text-red-700">Tick chọn luồng muốn XÓA LUÔN (không thể hoàn tác), hoặc để trống nếu chỉ muốn {actionLabel.toLowerCase()} thư viện.</p>
+        {prompt.portMove && (
+          <div className="mt-3 rounded-md border border-amber-200 bg-white p-2 text-xs text-slate-700">
+            <p className="font-medium text-amber-900">
+              Đổi Trib/thiết bị ở thư viện = chuyển port luồng đang chạy. Nếu chọn &quot;chuyển port luồng theo&quot;, sẽ cập nhật:
+            </p>
+            {prompt.portMove.error ? (
+              <p className="mt-1 text-red-700">Không chuyển port được: {prompt.portMove.error}</p>
+            ) : (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {prompt.portMove.plans.map((plan) => (
+                  <li key={plan.circuitId}>
+                    Luồng &quot;{plan.oldName}&quot;: {plan.oldDeviceName} ({plan.oldTrib}) →{" "}
+                    <b>
+                      {plan.newDeviceName} ({plan.newTrib})
+                    </b>
+                    {plan.newName !== plan.oldName.trim() && (
+                      <>
+                        ; tên mới &quot;<b>{plan.newName}</b>&quot;
+                      </>
+                    )}
+                    {plan.trunkChanges.map((g) => (
+                      <div key={g.portIds.join(",")} className="text-slate-500">
+                        · ODF trung kế {g.rackCode} port {g.portNumbers.join(",")}
+                        {g.newTransit ? `: Chuyển tiếp → "${g.newTransit}"` : ""}
+                        {g.renameTo ? " (đổi tên theo)" : ""}
+                      </div>
+                    ))}
+                    {plan.deviceChanges.map((x) => (
+                      <div key={x.circuitId} className="text-slate-500">
+                        · Luồng {x.deviceName ?? "?"} ({x.tribText ?? "—"}){x.newNext ? `: Vị trí ODF (tiếp theo) → "${x.newNext}"` : ""}
+                        {x.renameTo ? " (đổi tên theo)" : ""}
+                      </div>
+                    ))}
+                    {plan.library.deleteRows.map((r) => (
+                      <div key={r.id} className="text-amber-800">
+                        · Xóa dòng thư viện cũ {r.deviceName} — {r.devicePosition} — {r.odfPosition ?? "—"}
+                      </div>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
-          {prompt.action === "edit" && prompt.editDraft && (
+          {prompt.action === "edit" && prompt.editDraft && prompt.portMove && !prompt.portMove.error && prompt.portMove.plans.length > 0 && (
+            <button className="btn-primary" onClick={() => resolveRelatedCircuitsPrompt("movePort")} disabled={busy}>
+              Sửa thư viện + chuyển port {prompt.portMove.plans.length} luồng theo (Trib mới &quot;{prompt.editDraft.devicePosition.trim()}&quot;)
+            </button>
+          )}
+          {prompt.action === "edit" && prompt.editDraft && !(prompt.portMove && prompt.portMove.plans.length > 0) && (
             <button className="btn-primary" onClick={() => resolveRelatedCircuitsPrompt("updateCircuits")} disabled={busy}>
               Sửa thư viện + cập nhật lại Vị trí ODF trên {prompt.matches.length} luồng trên theo giá trị mới ("{prompt.editDraft.odfPosition.trim()}")
             </button>
@@ -950,6 +1074,7 @@ export default function DevicePositionMapClient({
           </button>
           <button className="btn-secondary" onClick={() => resolveRelatedCircuitsPrompt("onlyLibrary")} disabled={busy}>
             Chỉ {actionLabel.toLowerCase()} thư viện, giữ nguyên luồng
+            {prompt.portMove && prompt.portMove.plans.length > 0 ? " (luồng sẽ còn ghi Trib cũ — lệch thư viện)" : ""}
           </button>
           <button className="text-sm text-slate-500 hover:underline" onClick={() => resolveRelatedCircuitsPrompt("cancel")} disabled={busy}>
             Hủy

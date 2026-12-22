@@ -6317,3 +6317,33 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   rack rỗng vừa tạo (chỉ có tác dụng với admin — RLS chỉ admin xóa racks).
   Tạo xong chuyển thẳng tới trang chi tiết ODF mới.
 - `npx tsc --noEmit` + `npm run build` sạch. Chưa bấm thử trên UI.
+
+## 119. Thư viện vị trí thiết bị — Sửa Trib/thiết bị của dòng đang có luồng chạy thì luồng không đổi theo (2026-12-22)
+
+- **Báo cáo người dùng** (ca thật): sửa dòng thư viện `ADN1.PSS24X#1 RMT3` —
+  Trib `S1-21` -> `S1-1-21`, giữ nguyên `ODF 3/19 (05,06)`. Cổng này đang có
+  luồng `100GE VN2 2T9.P1 (et-16/0/6) - ĐNO.PE1 (1/0/2)` — thư viện đổi xong
+  nhưng luồng vẫn ghi Trib `S1-21`, "Chuyển tiếp" bên ODF1/9 port 27,28
+  (luồng trung kế đã liên kết) cũng vẫn `... (S1-21)`.
+- **Nguyên nhân**: panel cảnh báo khi Sửa dòng thư viện có luồng liên quan
+  (`findCircuitsUsingLibraryRow`, Mục 110) chỉ có lựa chọn cập nhật VỊ TRÍ ODF
+  trên luồng (`applyLibraryOdfChangeToCircuits`) — không có gì kéo TRIB/thiết
+  bị theo.
+- **Sửa `DevicePositionMapClient.tsx`**: khi lần Sửa ĐỔI Trib hoặc thiết bị và
+  có luồng "own" (đúng thiết bị/Trib/ODF cũ), `prepareLibraryPortMove()` lập
+  kế hoạch "Chuyển port" (`planDevicePortMove`, Mục 116) cho từng luồng — đổi
+  Trib (+ thiết bị), Tên luồng, Chuyển tiếp bên trung kế, "Vị trí ODF (tiếp
+  theo)" của luồng thiết bị khác — hiện xem trước trong panel. Nút chính đổi
+  thành "Sửa thư viện + chuyển port N luồng theo"; nếu ODF CŨNG đổi trong cùng
+  lần sửa thì chạy thêm `applyLibraryOdfChangeToCircuits`. Lập kế hoạch lỗi
+  (vd cổng mới đang có luồng khác, thiết bị mới chưa có trong Danh mục) thì
+  hiện lý do, không cho chọn. Nút "Chỉ sửa thư viện" vẫn giữ nhưng ghi rõ
+  "(luồng sẽ còn ghi Trib cũ — lệch thư viện)".
+- **Chưa làm**: Trib đổi nhưng KHÔNG có luồng "own" (chỉ có luồng thiết bị
+  khác trỏ tới ODF này) — vẫn dùng lựa chọn cũ (chỉ cập nhật ODF).
+- **Dữ liệu lệch của ca thật — CHƯA tự sửa**: người dùng sửa bằng nút ⇄ trên
+  luồng đó (dry-run: đổi Trib luồng + Chuyển tiếp ODF1/9 port 27,28, thư viện
+  giữ nguyên vì đã đúng). Rà cùng lúc thấy thêm 1 ca cũ không liên quan:
+  `ADN1.P2` luồng Trib `13/3/2` @ ODF 9/18 (25,26) nhưng thư viện ghi Trib
+  `16/1/1` (2 dòng trùng) ở đúng ODF đó.
+- `npx tsc --noEmit` + `npm run build` sạch; dry-run dữ liệu thật đúng.
