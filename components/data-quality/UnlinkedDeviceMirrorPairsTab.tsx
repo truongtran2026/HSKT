@@ -2,107 +2,76 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { UnlinkedDeviceDevicePair } from "@/lib/unlinkedMirrorPairs";
-import { linkDeviceDevicePair } from "@/lib/unlinkedMirrorPairs";
-import { rowAnchor } from "@/lib/deviceCircuitAnchor";
 import { supabase } from "@/lib/supabase";
-import { translatePgError } from "@/lib/translatePgError";
 import { useCollapsed } from "@/lib/useCollapsed";
+import {
+  pairToLinkCandidate,
+  groupDeviceSpelling,
+  executeSpellingFixAndLink,
+  deviceSpellingFixUpdates,
+  type DeviceDevicePairDetail,
+} from "@/lib/deviceDevicePairDetail";
 import BulkLinkPanel from "@/components/data-quality/BulkLinkPanel";
-import type { MirrorLinkCandidate } from "@/lib/bulkMirrorLink";
+import DeviceDevicePairPanel from "@/components/data-quality/DeviceDevicePairPanel";
 
-// Khung rà soát "2 luồng THIẾT BỊ-THIẾT BỊ (cả 2 đầu local ADN1) đã có sẵn cả
-// 2 phía, khớp đúng thiết bị đích + Trib, nhưng chưa liên kết mirror_of_id"
-// (yêu cầu người dùng 2026-08-02, "Còn trường hợp đấu nối giữa 02 thiết bị
-// nữa" — tiếp ngay sau UnlinkedMirrorPairsTab.tsx cho device-trunk, xem lib/
-// unlinkedMirrorPairs.ts "LOẠI 4" để hiểu đầy đủ). Mỗi dòng tự tick xác nhận
-// rồi mới bấm "Liên kết" được, % giống tên chỉ để gợi ý độ tin cậy. Cùng tùy
-// chọn đồng bộ tên/giao tiếp (mặc định KHÔNG đồng bộ) như bên device-trunk.
-// Từ 2026-12-26 (người dùng đồng ý đổi lại quyết định cũ): thêm nút liên kết
-// HÀNG LOẠT nhưng CHỈ cho cặp trùng tên 100% (đã khớp thiết bị đích + Trib
-// sẵn) — có xem trước + tự loại cặp không an toàn (xem BulkLinkPanel.tsx,
-// lib/bulkMirrorLink.ts). Cặp dưới 100% vẫn xác nhận từng cặp như cũ.
-export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: UnlinkedDeviceDevicePair[] }) {
+// Khung rà soát "2 luồng THIẾT BỊ-THIẾT BỊ (cả 2 đầu local ADN1) khớp thiết bị
+// đích + Trib nhưng chưa liên kết mirror_of_id" (lib/unlinkedMirrorPairs.ts
+// "LOẠI 4"). Viết lại 2026-12-26 theo yêu cầu người dùng: "hai luồng khớp nhau
+// 100% về tên chưa chắc vị trí ra ODF đã đúng chưa nên phải hiện rõ ra mới
+// quyết được" — mỗi cặp hiện ĐỦ số liệu 2 bên (DeviceDevicePairPanel), và chia
+// 3 nhóm theo kết quả so khớp thật (lib/deviceDevicePairDetail.ts):
+//   1. Khớp đủ (tên, ODF + Trib + thiết bị 2 chiều, giao tiếp) -> liên kết hàng loạt.
+//   2. Khớp ODF + Trib, chỉ GHI tên thiết bị khác tên thật (vd "PE#2" trong khi
+//      thiết bị là "ADN1.PE#2-MX960") -> xác nhận theo NHÓM tên, ghi lại tên
+//      đúng + liên kết.
+//   3. Lệch số liệu -> từng cặp: chọn bên đúng, xem trước, áp dụng + liên kết.
+type Category = "all" | "full" | "spelling" | "other";
+
+function categoryOf(d: DeviceDevicePairDetail): Exclude<Category, "all"> {
+  return d.allMatch ? "full" : d.onlyDeviceSpelling ? "spelling" : "other";
+}
+
+export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: DeviceDevicePairDetail[] }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<Category>("all");
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(0);
-  const [confirmedKeys, setConfirmedKeys] = useState<Set<string>>(new Set());
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [linkedKeys, setLinkedKeys] = useState<Set<string>>(new Set());
-  const [syncChoices, setSyncChoices] = useState<Map<string, "none" | "a" | "b">>(new Map());
+  const [confirmedGroups, setConfirmedGroups] = useState<Set<string>>(new Set());
   const { collapsed, toggle } = useCollapsed("hskt:collapsed:unlinkedDeviceMirrorPairs");
 
-  function pairKey(it: UnlinkedDeviceDevicePair) {
-    return `${it.circuitAId}|${it.circuitBId}`;
-  }
+  const remaining = useMemo(() => items.filter((it) => !linkedKeys.has(it.key)), [items, linkedKeys]);
+  const counts = useMemo(() => {
+    const c = { full: 0, spelling: 0, other: 0 };
+    for (const d of remaining) c[categoryOf(d)]++;
+    return c;
+  }, [remaining]);
 
-  function syncChoiceOf(key: string): "none" | "a" | "b" {
-    return syncChoices.get(key) ?? "none";
-  }
-
-  function setSyncChoice(key: string, choice: "none" | "a" | "b") {
-    setSyncChoices((prev) => new Map(prev).set(key, choice));
-  }
-
-  const remaining = useMemo(() => items.filter((it) => !linkedKeys.has(pairKey(it))), [items, linkedKeys]);
-
-  // Ứng viên liên kết hàng loạt: chỉ cặp trùng tên 100% (sau chuẩn hóa).
-  // A = luồng nguồn (giữ mirror_of_id null), B = luồng được gắn — đúng chiều
-  // của nút "Liên kết" từng cặp (linkDeviceDevicePair).
-  const exactCandidates = useMemo<MirrorLinkCandidate[]>(
-    () =>
-      remaining
-        .filter((it) => it.similarity >= 100)
-        .map((it) => ({
-          key: pairKey(it),
-          originId: it.circuitAId,
-          mirrorId: it.circuitBId,
-          label: `${it.circuitADeviceName ?? "?"} (${it.circuitATrib ?? "?"}) ↔ ${it.circuitBDeviceName ?? "?"} (${it.circuitBTrib ?? "?"}): ${it.circuitAName}`,
-        })),
-    [remaining]
+  const fullCandidates = useMemo(() => remaining.filter((d) => d.allMatch).map(pairToLinkCandidate), [remaining]);
+  const spellingGroups = useMemo(() => groupDeviceSpelling(remaining), [remaining]);
+  const detailsByKey = useMemo(() => new Map(remaining.map((d) => [d.key, d])), [remaining]);
+  const spellingCandidates = useMemo(
+    () => spellingGroups.filter((g) => confirmedGroups.has(g.key)).flatMap((g) => g.pairs.map(pairToLinkCandidate)),
+    [spellingGroups, confirmedGroups]
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return remaining;
-    return remaining.filter(
-      (it) =>
-        it.circuitAName.toLowerCase().includes(q) ||
-        it.circuitBName.toLowerCase().includes(q) ||
-        (it.circuitADeviceName ?? "").toLowerCase().includes(q) ||
-        (it.circuitBDeviceName ?? "").toLowerCase().includes(q)
-    );
-  }, [remaining, search]);
+    return remaining.filter((it) => {
+      if (category !== "all" && categoryOf(it) !== category) return false;
+      if (!q) return true;
+      return [it.a.name, it.b.name, it.a.deviceName, it.b.deviceName, it.a.own, it.b.own, it.a.next, it.b.next].some((v) => (v ?? "").toLowerCase().includes(q));
+    });
+  }, [remaining, search, category]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageClamped = Math.min(page, pageCount - 1);
   const paged = filtered.slice(pageClamped * pageSize, pageClamped * pageSize + pageSize);
 
-  function toggleConfirm(key: string, checked: boolean) {
-    setConfirmedKeys((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }
-
-  async function handleLink(item: UnlinkedDeviceDevicePair) {
-    const key = pairKey(item);
-    const choice = syncChoiceOf(key);
-    setError(null);
-    setBusyKey(key);
-    try {
-      await linkDeviceDevicePair(supabase, item.circuitAId, item.circuitBId, choice === "none" ? undefined : choice);
-      setLinkedKeys((prev) => new Set(prev).add(key));
-      router.refresh();
-    } catch (e) {
-      setError(e instanceof Error ? translatePgError(e.message) : String(e));
-    } finally {
-      setBusyKey(null);
-    }
+  function markLinked(keys: string[]) {
+    setLinkedKeys((prev) => new Set([...prev, ...keys]));
+    router.refresh();
   }
 
   if (items.length === 0) {
@@ -111,6 +80,13 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: Unlinke
   if (remaining.length === 0) {
     return <EmptyState text={`Đã liên kết hết ${items.length} cặp phát hiện được trong lượt tải trang này.`} />;
   }
+
+  const tabs: { key: Category; label: string; n: number }[] = [
+    { key: "all", label: "Tất cả", n: remaining.length },
+    { key: "full", label: "Khớp đủ", n: counts.full },
+    { key: "spelling", label: "Chỉ lệch tên thiết bị", n: counts.spelling },
+    { key: "other", label: "Lệch số liệu", n: counts.other },
+  ];
 
   return (
     <div className="rounded-lg border border-sky-200 bg-sky-50 p-4">
@@ -130,154 +106,137 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: Unlinke
       </div>
       {collapsed ? null : (
         <>
-      <p className="mt-1 text-xs text-sky-700">
-        2 luồng dưới đây (cả 2 đầu đều là thiết bị local ADN1, ở &quot;Hồ sơ đấu nối&quot;) khớp đúng thiết bị đích +
-        Trib nhưng được lưu ĐỘC LẬP từ trước, chưa liên kết mirror. <strong>% giống tên chỉ để gợi ý độ tin cậy</strong>,
-        bạn tự đối chiếu rồi tick xác nhận từng cặp trước khi bấm &quot;Liên kết&quot;. Sau khi liên kết, xóa 1 bên sẽ
-        tự xóa theo bên kia — nếu 2 tên khác hẳn nhau, nhiều khả năng KHÔNG phải cùng luồng, đừng tick.
-      </p>
-      {error && <p className="mt-1 text-xs text-red-600">Lỗi: {error}</p>}
+          <p className="mt-1 text-xs text-sky-700">
+            Mỗi cặp so đủ: tên luồng, &quot;Vị trí ODF (tiếp theo)&quot; của bên này có trỏ đúng ODF + thiết bị + Trib của bên kia không (cả 2
+            chiều), giao tiếp, đối phương, và thư viện để tham khảo. Sau khi liên kết, sửa hay xóa 1 bên sẽ tự áp dụng sang bên kia.
+          </p>
 
-      <BulkLinkPanel
-        candidates={exactCandidates}
-        buttonLabel={`Liên kết tất cả ${exactCandidates.length} cặp trùng tên 100%...`}
-        onLinked={(keys) => {
-          setLinkedKeys((prev) => new Set([...prev, ...keys]));
-          router.refresh();
-        }}
-      />
+          <div className="mt-3 rounded border border-emerald-200 bg-white p-2">
+            <p className="text-sm font-medium text-emerald-800">1. Khớp đủ — {counts.full} cặp</p>
+            <p className="text-xs text-slate-600">Tên, ODF + Trib + thiết bị 2 chiều và giao tiếp đều khớp: chỉ cần gắn liên kết, không đổi dữ liệu.</p>
+            <BulkLinkPanel candidates={fullCandidates} buttonLabel={`Liên kết ${fullCandidates.length} cặp khớp đủ...`} onLinked={markLinked} />
+          </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <input
-          className="input w-auto max-w-[260px] border-sky-300"
-          placeholder="Lọc theo tên luồng / thiết bị..."
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(0);
-          }}
-        />
-        <span className="text-xs text-sky-600">
-          {filtered.length}/{remaining.length} cặp
-        </span>
-        <label className="ml-auto flex items-center gap-1 text-xs text-sky-700">
-          Số dòng/trang:
-          <select
-            className="input w-auto py-1"
-            value={pageSize}
-            onChange={(e) => {
-              setPageSize(Number(e.target.value));
-              setPage(0);
-            }}
-          >
-            {[5, 10, 20, 50, 100].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
+          {spellingGroups.length > 0 && (
+            <div className="mt-3 rounded border border-amber-200 bg-white p-2">
+              <p className="text-sm font-medium text-amber-800">
+                2. Khớp ODF + Trib, chỉ ghi tên thiết bị khác — {counts.spelling} cặp, {spellingGroups.length} nhóm tên
+              </p>
+              <p className="text-xs text-slate-600">
+                Tick xác nhận từng nhóm nếu tên đang ghi đúng là thiết bị thật bên phải. Hệ thống ghi lại tên thật vào &quot;Vị trí ODF (tiếp
+                theo)&quot; của bên ghi sai (ODF, Trib giữ nguyên) rồi liên kết.
+              </p>
+              <ul className="mt-1 space-y-1 text-xs">
+                {spellingGroups.map((g) => {
+                  const sample = g.pairs[0] ? deviceSpellingFixUpdates(g.pairs[0])[0] : null;
+                  return (
+                    <li key={g.key} className="flex flex-wrap items-start gap-2">
+                      <label className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={confirmedGroups.has(g.key)}
+                          onChange={(e) =>
+                            setConfirmedGroups((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(g.key);
+                              else next.delete(g.key);
+                              return next;
+                            })
+                          }
+                        />
+                        &quot;<b>{g.written}</b>&quot; là thiết bị &quot;<b>{g.actual}</b>&quot; — {g.pairs.length} cặp
+                      </label>
+                      {sample && (
+                        <span className="text-slate-500">
+                          vd: &quot;{sample.from}&quot; → &quot;{sample.to}&quot;
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <BulkLinkPanel
+                candidates={spellingCandidates}
+                buttonLabel={`Ghi tên đúng + liên kết ${spellingCandidates.length} cặp của các nhóm đã tick...`}
+                previewNote="ghi lại tên thiết bị thật vào ô Vị trí ODF (tiếp theo) của bên ghi sai (ODF và Trib giữ nguyên), rồi gắn liên kết."
+                execute={(eligible, onProgress) => executeSpellingFixAndLink(supabase, detailsByKey, eligible, onProgress)}
+                onLinked={markLinked}
+              />
+            </div>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                className={
+                  "rounded-full border px-3 py-1 text-xs " +
+                  (category === t.key ? "border-sky-600 bg-sky-600 text-white" : "border-sky-300 bg-white text-sky-700 hover:bg-sky-100")
+                }
+                onClick={() => {
+                  setCategory(t.key);
+                  setPage(0);
+                }}
+              >
+                {t.label} ({t.n})
+              </button>
             ))}
-          </select>
-        </label>
-      </div>
+            <input
+              className="input w-auto max-w-[260px] border-sky-300"
+              placeholder="Lọc theo tên luồng / thiết bị / ODF..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+            />
+            <span className="text-xs text-sky-600">{filtered.length} cặp</span>
+            <label className="ml-auto flex items-center gap-1 text-xs text-sky-700">
+              Số dòng/trang:
+              <select
+                className="input w-auto py-1"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(0);
+                }}
+              >
+                {[5, 10, 20, 50, 100].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
-      <ul className="mt-2 space-y-2 text-sm text-sky-900">
-        {paged.map((item) => {
-          const key = pairKey(item);
-          const namesDiffer = item.circuitAName.trim() !== item.circuitBName.trim();
-          const choice = syncChoiceOf(key);
-          return (
-            <li key={key} className="rounded border border-sky-200 bg-white px-2 py-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span
-                  className={
-                    "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium " +
-                    (item.similarity >= 90
-                      ? "bg-emerald-100 text-emerald-700"
-                      : item.similarity >= 60
-                        ? "bg-amber-100 text-amber-700"
-                        : "bg-red-100 text-red-700")
-                  }
-                  title="% giống nhau sau chuẩn hóa tên — chỉ để gợi ý, tự đối chiếu trước khi tick"
-                >
-                  {item.similarity}% giống tên
-                </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <label className="flex items-center gap-1 text-xs">
-                    <input type="checkbox" checked={confirmedKeys.has(key)} onChange={(e) => toggleConfirm(key, e.target.checked)} />
-                    Xác nhận là 1 luồng
-                  </label>
-                  <button
-                    type="button"
-                    className="btn-secondary shrink-0 px-2 py-0.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                    onClick={() => handleLink(item)}
-                    disabled={!confirmedKeys.has(key) || busyKey === key}
-                    title="Chỉ bấm được khi đã tick xác nhận — gắn mirror_of_id (+ đồng bộ tên nếu bạn chọn bên dưới)"
-                  >
-                    {busyKey === key ? "Đang liên kết..." : "Liên kết"}
-                  </button>
-                </span>
-              </div>
-              <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
-                <a
-                  href={`/odf-device/sua-luong#${rowAnchor(item.circuitAId)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-w-0 break-words hover:underline"
-                >
-                  <span className="text-xs text-sky-500">{item.circuitADeviceName ?? "?"} (Trib {item.circuitATrib ?? "?"}): </span>
-                  {item.circuitAName}
-                  {item.circuitAInterfaceType && <span className="text-sky-400"> ({item.circuitAInterfaceType})</span>}
-                </a>
-                <a
-                  href={`/odf-device/sua-luong#${rowAnchor(item.circuitBId)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-w-0 break-words hover:underline"
-                >
-                  <span className="text-xs text-sky-500">{item.circuitBDeviceName ?? "?"} (Trib {item.circuitBTrib ?? "?"}): </span>
-                  {item.circuitBName}
-                  {item.circuitBInterfaceType && <span className="text-sky-400"> ({item.circuitBInterfaceType})</span>}
-                </a>
-              </div>
-              {namesDiffer && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded bg-sky-50 px-2 py-1 text-xs text-sky-700">
-                  <span>2 tên khác nhau — đồng bộ về 1 bên chuẩn?</span>
-                  <label className="flex items-center gap-1">
-                    <input type="radio" name={`sync-${key}`} checked={choice === "none"} onChange={() => setSyncChoice(key, "none")} />
-                    Không đồng bộ, giữ nguyên cả 2
-                  </label>
-                  <label className="flex items-center gap-1">
-                    <input type="radio" name={`sync-${key}`} checked={choice === "a"} onChange={() => setSyncChoice(key, "a")} />
-                    Dùng tên bên &quot;{item.circuitADeviceName ?? "A"}&quot; cho cả 2
-                  </label>
-                  <label className="flex items-center gap-1">
-                    <input type="radio" name={`sync-${key}`} checked={choice === "b"} onChange={() => setSyncChoice(key, "b")} />
-                    Dùng tên bên &quot;{item.circuitBDeviceName ?? "B"}&quot; cho cả 2
-                  </label>
-                </div>
-              )}
-            </li>
-          );
-        })}
-        {paged.length === 0 && <li className="text-sky-400">Không có dòng nào khớp bộ lọc.</li>}
-      </ul>
+          <ul className="mt-2 space-y-2 text-sm text-sky-900">
+            {paged.map((item) => (
+              <li key={item.key}>
+                <DeviceDevicePairPanel detail={item} onDone={(key) => markLinked([key])} />
+              </li>
+            ))}
+            {paged.length === 0 && <li className="text-sky-400">Không có dòng nào khớp bộ lọc.</li>}
+          </ul>
 
-      {pageCount > 1 && (
-        <div className="mt-2 flex items-center gap-2 text-sm text-sky-700">
-          <button className="btn-secondary px-2 py-1" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={pageClamped === 0}>
-            ← Trước
-          </button>
-          <span>
-            Trang {pageClamped + 1}/{pageCount}
-          </span>
-          <button
-            className="btn-secondary px-2 py-1"
-            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-            disabled={pageClamped >= pageCount - 1}
-          >
-            Sau →
-          </button>
-        </div>
-      )}
+          {pageCount > 1 && (
+            <div className="mt-2 flex items-center gap-2 text-sm text-sky-700">
+              <button className="btn-secondary px-2 py-1" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={pageClamped === 0}>
+                ← Trước
+              </button>
+              <span>
+                Trang {pageClamped + 1}/{pageCount}
+              </span>
+              <button
+                className="btn-secondary px-2 py-1"
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                disabled={pageClamped >= pageCount - 1}
+              >
+                Sau →
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

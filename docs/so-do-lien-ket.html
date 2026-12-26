@@ -78,7 +78,7 @@ footer{color:var(--soft);font-size:13px}
     <div class="fig hot"><b>393</b><span>cặp thiết bị↔thiết bị khớp nhưng chưa liên kết (387 trùng tên 100%)</span></div>
     <div class="fig hot"><b>160</b><span>cặp thiết bị↔trung kế khớp vị trí nhưng chưa liên kết</span></div>
     <div class="fig"><b>2</b><span>cặp đã liên kết nhưng dữ liệu 2 bên lệch</span></div>
-    <small>Số liệu đếm trên dữ liệu thật ngày 26/12/2026, trước khi có nút liên kết hàng loạt (dự kiến liên kết được 386 + 103 cặp). Cặp chưa liên kết không tự đồng bộ và không bị xóa theo nhau.</small>
+    <small>Số liệu đếm trên dữ liệu thật ngày 26/12/2026, trước khi có nút liên kết hàng loạt (thiết bị↔thiết bị: 276 cặp khớp đủ, 101 cặp chỉ ghi tên thiết bị khác, 16 cặp lệch số liệu). Cặp chưa liên kết không tự đồng bộ và không bị xóa theo nhau.</small>
   </div>
 </div></header>
 
@@ -252,7 +252,7 @@ const RULES = [
 ];
 
 const GAPS = [
-  ["L1", "Hai luồng khớp vị trí nhưng chưa liên kết (còn ở hàng đợi)", "Không tự đồng bộ; xóa một bên phải xóa tay bên kia", "Đã có (26/12): Chất lượng dữ liệu → \"Liên kết tất cả cặp trùng tên 100%\" (thiết bị↔thiết bị) và tick chọn nhiều (thiết bị↔trung kế, chỉ cặp khớp vị trí/Trib). Cặp lệch số liệu vẫn chọn bên đúng từng cặp"],
+  ["L1", "Hai luồng khớp vị trí nhưng chưa liên kết (còn ở hàng đợi)", "Không tự đồng bộ; xóa một bên phải xóa tay bên kia", "Đã có (26/12) ở Chất lượng dữ liệu. Thiết bị↔thiết bị: mỗi cặp hiện đủ số liệu 2 bên, chia 3 nhóm — khớp đủ (liên kết hàng loạt), chỉ ghi tên thiết bị khác (xác nhận theo nhóm tên, ghi lại tên đúng), lệch số liệu (chọn bên đúng rồi đẩy sang). Thiết bị↔trung kế: tick chọn nhiều cặp khớp vị trí/Trib"],
   ["L2", "Xóa luồng thiết bị đang là mirror của luồng thiết bị khác", "Luồng gốc ở đầu kia còn lại", "Đã sửa (26/12): xóa 1 bên xóa cả cặp, ở Hồ sơ đấu nối và bảng cảnh báo của Thư viện"],
   ["L3", "Thêm/bớt sợi (ghép Tx/Rx) bên trung kế", "Vị trí ODF (tiếp theo) bên thiết bị liên kết vẫn ghi port cũ", "Tự cập nhật như Chuyển tuyến"],
   ["L4", "Sửa Vị trí ODF ở thư viện", "Chuyển tiếp bên trung kế vẫn ghi ODF cũ", "Đổi luôn phần ODF trong Chuyển tiếp"],

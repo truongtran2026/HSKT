@@ -21,11 +21,20 @@ export default function BulkLinkPanel({
   candidates,
   buttonLabel,
   onLinked,
+  execute,
+  previewNote,
 }: {
   candidates: MirrorLinkCandidate[];
   buttonLabel: string;
   /** Gọi sau khi ghi xong với khóa các cặp đã liên kết (để tab ẩn đi + refresh). */
   onLinked: (keys: string[]) => void;
+  /** Cách ghi riêng (vd sửa tên thiết bị rồi mới liên kết) — mặc định CHỈ gắn liên kết. */
+  execute?: (
+    eligible: MirrorLinkCandidate[],
+    onProgress: (done: number, total: number) => void
+  ) => Promise<{ linkedKeys: string[]; failed: { candidate: MirrorLinkCandidate; message: string }[] }>;
+  /** Thay câu mô tả ở bước xem trước khi `execute` ghi thêm dữ liệu. */
+  previewNote?: string;
 }) {
   const [phase, setPhase] = useState<"idle" | "preparing" | "preview" | "running" | "done">("idle");
   const [plan, setPlan] = useState<BulkLinkPlan | null>(null);
@@ -51,7 +60,8 @@ export default function BulkLinkPanel({
     setPhase("running");
     setProgress({ done: 0, total: plan.eligible.length });
     try {
-      const r = await executeBulkMirrorLinks(supabase, plan.eligible, (done, total) => setProgress({ done, total }));
+      const onProgress = (done: number, total: number) => setProgress({ done, total });
+      const r = execute ? await execute(plan.eligible, onProgress) : await executeBulkMirrorLinks(supabase, plan.eligible, onProgress);
       setResult({ linked: r.linkedKeys.length, failed: r.failed.map((f) => ({ label: f.candidate.label, message: translatePgError(f.message) })) });
       setPhase("done");
       if (r.linkedKeys.length > 0) onLinked(r.linkedKeys);
@@ -82,8 +92,8 @@ export default function BulkLinkPanel({
         {phase === "preview" && plan && (
           <div>
             <p>
-              Sẽ liên kết <b>{plan.eligible.length}</b> cặp — chỉ gắn liên kết, KHÔNG đổi tên/vị trí/Trib bên nào. Sau đó sửa tên hay xóa 1
-              bên sẽ tự áp dụng sang bên kia.
+              Sẽ liên kết <b>{plan.eligible.length}</b> cặp —{" "}
+              {previewNote ?? "chỉ gắn liên kết, KHÔNG đổi tên/vị trí/Trib bên nào."} Sau đó sửa tên hay xóa 1 bên sẽ tự áp dụng sang bên kia.
             </p>
             {skippedByReason.size > 0 && (
               <div className="mt-1 text-xs text-amber-800">

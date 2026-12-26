@@ -6493,3 +6493,40 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
 - **Kiểm chứng**: `verify.sh` — tsc, test (47/47), build ĐẠT, không đổi
   migration. CHƯA bấm thử liên kết hàng loạt trên UI thật — việc này GHI dữ
   liệu thật, do người dùng tự bấm (có bước xem trước).
+
+## 124. Cặp thiết bị-thiết bị chưa liên kết: hiện ĐỦ số liệu 2 bên, chia 3 nhóm, đẩy dữ liệu từ bên đúng (2026-12-26)
+
+- **Yêu cầu người dùng** (ngay sau mục 123): "việc kiểm tra có liên kết được
+  hay ko cần số liệu, hai luồng khớp nhau 100% về tên chưa chắc vị trí ra ODF
+  đã đúng chưa nên phải hiện rõ ra mới quyết được... nếu ko khớp 1 bên thì đẩy
+  từ một bên sang bên còn lại... dễ kiểm soát thay vì vào hồ sơ từng bên".
+- **Rà dữ liệu thật trước khi làm** (chỉ đọc): 393 cặp; so đủ thì 115 cặp lệch
+  chiều B->A — phần lớn ĐÚNG ODF + Trib nhưng ghi tên thiết bị khác tên thật
+  (11 nhóm, vd "PE#2" -> "ADN1.PE#2-MX960" 27 cặp, "OME-MSPP#1" -> "ADN1.OME-
+  MSPP#1 RMT2" 27 cặp, "PSS24X#1 BB330G" -> "ADN1.PSS24X#1 BB1"...). Không cặp
+  nào khớp qua bảng bí danh. Kết quả: 276 khớp đủ, 101 chỉ lệch tên thiết bị,
+  16 lệch số liệu thật. => Nút "liên kết tất cả trùng tên 100%" của mục 123
+  KHÔNG đủ an toàn — đã thay.
+- **Đã sửa**:
+  - `lib/deviceDevicePairDetail.ts` (mới, + test 8 ca): `buildDeviceDevicePairDetails()`
+    so từng cặp theo đúng công thức `buildCounterpartNextPosition` — mỗi chiều
+    tách ODF / Trib / tên thiết bị (`checkDirection`, có xét bí danh), cộng tên,
+    giao tiếp, đối phương, thư viện (tham khảo). `allMatch` / `onlyDeviceSpelling`.
+    `computeDeviceDeviceSync()` (giá trị sẽ ghi khi lấy 1 bên làm chuẩn — đảo
+    quy tắc "Kết nối trực tiếp"), `deviceSpellingFixUpdates()`,
+    `syncAndLinkDeviceDevicePair()` (kiểm tra an toàn bằng `planBulkMirrorLinks`
+    trước khi ghi), `executeSpellingFixAndLink()`, `groupDeviceSpelling()`.
+  - `app/data-quality/page.tsx` — tải thêm `fetchDeviceAliases` SONG SONG trong
+    cùng `Promise.all`, tính chi tiết cặp ở server.
+  - `components/data-quality/DeviceDevicePairPanel.tsx` (mới) — bảng đối chiếu
+    2 bên (✓/✗ từng dòng, "đúng ra: ..." khi lệch), hành động theo nhóm: khớp
+    đủ -> "Liên kết"; chỉ lệch tên -> xem trước + "Ghi tên đúng + liên kết";
+    lệch số liệu -> chọn "Bên A đúng"/"Bên B đúng", xem trước giá trị sẽ ghi,
+    "Áp dụng + liên kết".
+  - `UnlinkedDeviceMirrorPairsTab.tsx` — viết lại: (1) liên kết hàng loạt CHỈ
+    cặp khớp đủ; (2) nhóm "chỉ lệch tên thiết bị": tick xác nhận theo NHÓM tên
+    rồi ghi tên đúng + liên kết; (3) lọc theo nhóm, mỗi cặp hiện bảng đối chiếu.
+  - `BulkLinkPanel.tsx` — thêm tùy chọn `execute`/`previewNote` (ghi kiểu riêng).
+- **Kiểm chứng**: `verify.sh` — tsc, test (55/55), build ĐẠT, không đổi
+  migration. Dry-run trên dữ liệu thật ra đúng 3 nhóm như trên. CHƯA bấm thử
+  trên UI (các nút đều GHI dữ liệu thật — người dùng tự bấm, có xem trước).

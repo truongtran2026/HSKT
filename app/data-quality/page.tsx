@@ -9,6 +9,8 @@ import { findFuzzyDuplicateDevices, fetchIgnoredDevicePairs } from "@/lib/device
 import { findTrunkCircuitsMissingDeviceMirror } from "@/lib/reverseDeviceTrunkAudit";
 import { findUnlinkedDeviceDevicePairs } from "@/lib/unlinkedMirrorPairs";
 import { findAllDeviceTrunkPairs } from "@/lib/circuitPairSync";
+import { fetchDeviceAliases } from "@/lib/deviceAliases";
+import { buildDeviceDevicePairDetails } from "@/lib/deviceDevicePairDetail";
 import type { Metadata } from "next";
 import DataQualityClient from "@/components/data-quality/DataQualityClient";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
@@ -27,12 +29,16 @@ export const metadata: Metadata = { title: "Chất lượng dữ liệu" };
 
 export default async function DataQualityPage() {
   const supabase = await createSupabaseServerClient();
-  const [devices, circuits, trunkPorts, ignoredPairs, devicePositionMap] = await Promise.all([
+  // fetchDeviceAliases (2026-12-26): bảng nhỏ, tải SONG SONG cùng lượt — cần để
+  // so tên thiết bị ghi trong "Vị trí ODF (tiếp theo)" theo cách gõ đã ghi nhớ
+  // (lib/deviceDevicePairDetail.ts), không làm trang chậm thêm 1 lượt chờ.
+  const [devices, circuits, trunkPorts, ignoredPairs, devicePositionMap, deviceAliases] = await Promise.all([
     fetchDevices(supabase),
     fetchDeviceCircuits(supabase),
     fetchAllOdfPorts(supabase),
     fetchIgnoredDevicePairs(supabase),
     fetchDevicePositionMap(supabase),
+    fetchDeviceAliases(supabase),
   ]);
   // fetchNonConformingTransitLinks/findUnlinkedMirrorPairs cần trunkPorts đã
   // tải xong (đối chiếu phần ODF bên trong) nên chờ riêng ở đợt 2 này. 3 việc
@@ -50,7 +56,16 @@ export default async function DataQualityPage() {
   // nhau (thuần, không query thêm — trunkPorts đã có sẵn transitText/circuit
   // cho từng port). Xem lib/transitLinks.ts findDivergentTransitGroups().
   const divergentTransitGroups = findDivergentTransitGroups(trunkPorts);
-  const unlinkedDeviceDevicePairs = findUnlinkedDeviceDevicePairs(circuits, devices);
+  // So khớp ĐẦY ĐỦ từng cặp (tên, ODF 2 chiều, Trib, thiết bị, giao tiếp, đối
+  // phương, thư viện) để người dùng quyết định ngay tại trang này — yêu cầu
+  // 2026-12-26, xem lib/deviceDevicePairDetail.ts.
+  const unlinkedDeviceDevicePairs = buildDeviceDevicePairDetails(
+    findUnlinkedDeviceDevicePairs(circuits, devices),
+    circuits,
+    devicePositionMap,
+    devices,
+    deviceAliases
+  );
   const dupCandidates = findFuzzyDuplicateDevices(devices, circuits, ignoredPairs);
   const positionConflicts = findDevicePositionConflicts(circuits);
   // 1 thiết bị có ≥2 Trib khác nhau nhưng cùng ra 1 vị trí ODF/DDF thật (đối

@@ -9,7 +9,7 @@ import { mergeDeviceInto, ignoreDevicePair, type DeviceDupCandidate } from "@/li
 import { syncDevicePositionMapNames, type LibraryOwnPositionDuplicate } from "@/lib/devicePositionMap";
 import { rowAnchor } from "@/lib/deviceCircuitAnchor";
 import type { TrunkCircuitMissingDeviceMirror } from "@/lib/reverseDeviceTrunkAudit";
-import type { UnlinkedDeviceDevicePair } from "@/lib/unlinkedMirrorPairs";
+import type { DeviceDevicePairDetail } from "@/lib/deviceDevicePairDetail";
 import type { TransitPositionMismatch } from "@/lib/transitPositionMismatches";
 import type { DeviceCircuitLibraryMismatch } from "@/lib/devicePositionMismatches";
 import type { CircuitPairDetail } from "@/lib/circuitPairSync";
@@ -72,7 +72,7 @@ export default function DataQualityClient({
   ownPositionDuplicates: DeviceOwnPositionDuplicate[];
   libraryOwnPositionDuplicates: LibraryOwnPositionDuplicate[];
   trunkMissingDeviceItems: TrunkCircuitMissingDeviceMirror[];
-  unlinkedDeviceDevicePairs: UnlinkedDeviceDevicePair[];
+  unlinkedDeviceDevicePairs: DeviceDevicePairDetail[];
   transitPositionMismatches: TransitPositionMismatch[];
   deviceCircuitLibraryMismatches: DeviceCircuitLibraryMismatch[];
   unlinkedPairDetails: CircuitPairDetail[];
