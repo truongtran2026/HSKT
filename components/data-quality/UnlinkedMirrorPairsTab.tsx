@@ -1,9 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { CircuitPairDetail } from "@/lib/circuitPairSync";
 import CircuitPairSyncPanel from "@/components/data-quality/CircuitPairSyncPanel";
+import BulkLinkPanel from "@/components/data-quality/BulkLinkPanel";
+import type { MirrorLinkCandidate } from "@/lib/bulkMirrorLink";
 import { useCollapsed } from "@/lib/useCollapsed";
+
+// Tick chọn nhiều để liên kết 1 lần (yêu cầu người dùng 2026-12-26, xem
+// lib/bulkMirrorLink.ts) — CHỈ cho tick cặp có Vị trí ODF (thiết bị) / Vị trí
+// ODF (tiếp theo) / Trib KHÔNG lệch (tên được phép khác cách ghi, vd "AĐN1.FW#2"
+// vs "ADN1.FW02"). Cặp lệch số liệu phải chọn bên đúng ở "Áp dụng đồng bộ"
+// từng cặp như cũ: liên kết trơn 1 cặp lệch sẽ làm form Sửa chặn lưu luồng đó
+// (xem architecture.md mục 52).
+function canBulkLink(it: CircuitPairDetail): boolean {
+  return it.ownPositionMatch !== false && it.nextPositionMatch !== false && it.tribMatch !== false;
+}
 
 // Khung rà soát "cả 2 phía đã có luồng, khớp đúng vị trí, nhưng chưa liên kết
 // mirror_of_id" (yêu cầu người dùng 2026-08-02, xem lib/circuitPairSync.ts để
@@ -20,6 +33,8 @@ export default function UnlinkedMirrorPairsTab({ items }: { items: CircuitPairDe
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(0);
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const router = useRouter();
   const { collapsed, toggle } = useCollapsed("hskt:collapsed:unlinkedMirrorPairs");
 
   function pairKey(it: CircuitPairDetail) {
@@ -35,6 +50,29 @@ export default function UnlinkedMirrorPairsTab({ items }: { items: CircuitPairDe
       (it) => it.deviceName.toLowerCase().includes(q) || it.trunkName.toLowerCase().includes(q) || it.rackCode.toLowerCase().includes(q)
     );
   }, [remaining, search]);
+
+  const selectedCandidates = useMemo<MirrorLinkCandidate[]>(
+    () =>
+      remaining
+        .filter((it) => selected.has(pairKey(it)) && canBulkLink(it))
+        .map((it) => ({
+          key: pairKey(it),
+          originId: it.deviceCircuitId, // thiết bị = gốc, trung kế = mirror (quy ước cặp thiết bị-trung kế)
+          mirrorId: it.trunkCircuitId,
+          label: `${it.rackCode} port ${it.portNumbers.join(",")}: ${it.deviceName}`,
+        })),
+    [remaining, selected]
+  );
+  const filteredLinkable = filtered.filter(canBulkLink);
+
+  function toggleSelect(key: string, checked: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageClamped = Math.min(page, pageCount - 1);
@@ -70,6 +108,30 @@ export default function UnlinkedMirrorPairsTab({ items }: { items: CircuitPairDe
             cùng 1 luồng nhưng được lưu ĐỘC LẬP từ trước — đối chiếu bảng bên dưới, chọn bên nào đúng rồi bấm &quot;Áp dụng
             đồng bộ&quot; (tự gắn liên kết luôn). Sau khi liên kết, xóa 1 bên sẽ tự xóa theo bên kia (mirror thật).
           </p>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-sky-700">
+            <button
+              type="button"
+              className="btn-secondary px-2 py-1 text-xs"
+              onClick={() => setSelected(new Set(filteredLinkable.map(pairKey)))}
+              disabled={filteredLinkable.length === 0}
+            >
+              Chọn tất cả {filteredLinkable.length} cặp khớp vị trí (đang lọc)
+            </button>
+            <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setSelected(new Set())} disabled={selected.size === 0}>
+              Bỏ chọn
+            </button>
+            <span>Đã chọn {selectedCandidates.length} cặp.</span>
+          </div>
+          <BulkLinkPanel
+            candidates={selectedCandidates}
+            buttonLabel={`Liên kết ${selectedCandidates.length} cặp đã chọn (giữ nguyên dữ liệu 2 bên)...`}
+            onLinked={(keys) => {
+              setDoneKeys((prev) => new Set([...prev, ...keys]));
+              setSelected(new Set());
+              router.refresh();
+            }}
+          />
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <input
@@ -110,6 +172,16 @@ export default function UnlinkedMirrorPairsTab({ items }: { items: CircuitPairDe
                 <li key={key} className="rounded border border-sky-200 bg-white px-2 py-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-sky-500">
+                      {canBulkLink(item) ? (
+                        <label className="mr-2 inline-flex items-center gap-1 text-sky-700">
+                          <input type="checkbox" checked={selected.has(key)} onChange={(e) => toggleSelect(key, e.target.checked)} />
+                          Chọn
+                        </label>
+                      ) : (
+                        <span className="mr-2 text-amber-700" title="Vị trí ODF/Trib 2 bên lệch nhau — chọn bên đúng ở bảng bên dưới">
+                          lệch số liệu ·
+                        </span>
+                      )}
                       {item.similarity}% giống tên ·{" "}
                       <a
                         href={`/odf-trunk/${item.rackId}#port-${item.trunkFirstPortId}`}

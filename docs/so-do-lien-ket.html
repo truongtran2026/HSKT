@@ -78,7 +78,7 @@ footer{color:var(--soft);font-size:13px}
     <div class="fig hot"><b>393</b><span>cặp thiết bị↔thiết bị khớp nhưng chưa liên kết (387 trùng tên 100%)</span></div>
     <div class="fig hot"><b>160</b><span>cặp thiết bị↔trung kế khớp vị trí nhưng chưa liên kết</span></div>
     <div class="fig"><b>2</b><span>cặp đã liên kết nhưng dữ liệu 2 bên lệch</span></div>
-    <small>Số liệu đếm trên dữ liệu thật ngày 26/12/2026. Cặp chưa liên kết không tự đồng bộ và không bị xóa theo nhau.</small>
+    <small>Số liệu đếm trên dữ liệu thật ngày 26/12/2026, trước khi có nút liên kết hàng loạt (dự kiến liên kết được 386 + 103 cặp). Cặp chưa liên kết không tự đồng bộ và không bị xóa theo nhau.</small>
   </div>
 </div></header>
 
@@ -199,9 +199,9 @@ const S = [
       ["Luồng trung kế", "mọi Chuyển tiếp ghi \"… thiết bị (Trib cũ)\" đổi theo; luồng đã liên kết đổi tên"], ["Thiết bị đầu kia", "Vị trí ODF (tiếp theo) ghi Trib cũ đổi theo"], ["Đầu xa chưa có", "tạo + liên kết"]],
     block: ["Cổng mới đang có luồng khác → không chuyển."], hi: { auto: ["lib1", "lib2", "cat", "tdev", "ttrib", "tname", "bback"] } },
   { t: "Xóa luồng", edit: [["A", -1]], saves: "Xóa A",
-    auto: [["Luồng trung kế là mirror của A", "xóa theo; port về trống, xóa Chuyển tiếp"], ["Thiết bị đầu kia là mirror của A", "xóa theo"]],
-    miss: [["A là mirror của thiết bị đầu kia", "luồng đầu kia KHÔNG bị xóa (L2)"], ["Cặp chưa liên kết", "đầu kia không bị xóa (L1)"], ["Thư viện", "dòng giữ nguyên"]],
-    hi: { auto: ["tmir"], miss: ["bmir", "lib2"] } },
+    auto: [["Luồng trung kế là mirror của A", "xóa theo; port về trống, xóa Chuyển tiếp"], ["Thiết bị đầu kia đã liên kết", "xóa theo, dù A là gốc hay mirror (xóa đối xứng từ 26/12)"]],
+    miss: [["Cặp chưa liên kết", "đầu kia không bị xóa — liên kết trước ở trang Chất lượng dữ liệu (L1)"], ["Thư viện", "dòng giữ nguyên"]],
+    hi: { auto: ["tmir", "bmir"], miss: ["lib2"] } },
  ]},
  { id: "trung-ke", t: "ODF trung kế", items: [
   { t: "Tên luồng", edit: [["T", 0]], saves: "Tên luồng trung kế",
@@ -252,8 +252,8 @@ const RULES = [
 ];
 
 const GAPS = [
-  ["L1", "Hai luồng khớp vị trí nhưng chưa liên kết (còn ở hàng đợi)", "Không tự đồng bộ; xóa một bên phải xóa tay bên kia", "Liên kết hàng loạt các cặp trùng tên 100% (387 cặp thiết bị↔thiết bị), cặp còn lại tick chọn nhiều"],
-  ["L2", "Xóa luồng thiết bị đang là mirror của luồng thiết bị khác", "Luồng gốc ở đầu kia còn lại", "Xóa đối xứng như bên trung kế"],
+  ["L1", "Hai luồng khớp vị trí nhưng chưa liên kết (còn ở hàng đợi)", "Không tự đồng bộ; xóa một bên phải xóa tay bên kia", "Đã có (26/12): Chất lượng dữ liệu → \"Liên kết tất cả cặp trùng tên 100%\" (thiết bị↔thiết bị) và tick chọn nhiều (thiết bị↔trung kế, chỉ cặp khớp vị trí/Trib). Cặp lệch số liệu vẫn chọn bên đúng từng cặp"],
+  ["L2", "Xóa luồng thiết bị đang là mirror của luồng thiết bị khác", "Luồng gốc ở đầu kia còn lại", "Đã sửa (26/12): xóa 1 bên xóa cả cặp, ở Hồ sơ đấu nối và bảng cảnh báo của Thư viện"],
   ["L3", "Thêm/bớt sợi (ghép Tx/Rx) bên trung kế", "Vị trí ODF (tiếp theo) bên thiết bị liên kết vẫn ghi port cũ", "Tự cập nhật như Chuyển tuyến"],
   ["L4", "Sửa Vị trí ODF ở thư viện", "Chuyển tiếp bên trung kế vẫn ghi ODF cũ", "Đổi luôn phần ODF trong Chuyển tiếp"],
   ["L5", "Giao tiếp/đối phương giữa thiết bị↔trung kế; tên giữa trung kế↔trung kế", "Hai bên ghi khác nhau", "Đồng bộ như tên luồng"],

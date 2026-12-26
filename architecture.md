@@ -6457,3 +6457,39 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   xóa đối xứng cặp thiết bị-thiết bị, L3 ghép/bỏ sợi bên trung kế cập nhật
   "tiếp theo" bên thiết bị, L4 sửa ODF ở thư viện đổi luôn Chuyển tiếp, L5 đồng
   bộ giao tiếp/đối phương TB↔TK và tên TK↔TK, L6 đổi tên thiết bị.
+
+## 123. Liên kết hàng loạt cặp "khớp nhưng chưa liên kết" (L1) + xóa đối xứng cặp thiết bị-thiết bị (L2) (2026-12-26)
+
+- **Yêu cầu người dùng**: đồng ý đề xuất L1 + L2 ở mục 122 — đổi lại quyết
+  định "không liên kết hàng loạt" (mục 44/45), vì các cặp rõ ràng khớp nằm mãi
+  ở hàng đợi, xóa 1 bên phải sang đầu kia xóa tay.
+- **L1 — `lib/bulkMirrorLink.ts`** (+ test 7 ca): `planBulkMirrorLinks()` (thuần)
+  lọc cặp AN TOÀN trước khi gắn, vì CSDL có `uq_circuits_mirror_of` (mỗi gốc
+  đúng 1 mirror): loại cặp có luồng gốc đã có mirror khác, luồng đầu kia đang
+  là gốc của luồng khác (tạo chuỗi A<-B<-C, xóa 1 bên xóa lây), 1 trong 2 đã
+  liên kết nơi khác, 1 luồng nằm trong nhiều cặp. `fetchExistingMirrorLinks()`
+  đọc liên kết MỚI NHẤT (không dùng dữ liệu lúc tải trang).
+  `executeBulkMirrorLinks()` chỉ đặt `mirror_of_id` (không đổi dữ liệu nào
+  khác), lô 10 lượt song song, kèm điều kiện `mirror_of_id is null` lúc ghi.
+  - `components/data-quality/BulkLinkPanel.tsx` (mới, operator/admin): bấm ->
+    kiểm tra -> xem trước "sẽ liên kết N, bỏ qua M (lý do)" -> Xác nhận mới ghi.
+  - `UnlinkedDeviceMirrorPairsTab.tsx` (thiết bị-thiết bị): nút "Liên kết tất
+    cả cặp trùng tên 100%". Cặp dưới 100% vẫn xác nhận từng cặp.
+  - `UnlinkedMirrorPairsTab.tsx` (thiết bị-trung kế): ô "Chọn" từng cặp + "Chọn
+    tất cả cặp khớp vị trí (đang lọc)" -> liên kết các cặp đã chọn. CHỈ cho chọn
+    cặp có Vị trí ODF (thiết bị)/(tiếp theo)/Trib không lệch; cặp lệch số liệu
+    vẫn "Áp dụng đồng bộ" từng cặp (liên kết trơn cặp lệch sẽ khiến form Sửa
+    chặn lưu, mục 52).
+  - Lập kế hoạch trên dữ liệu thật (chỉ đọc): thiết bị-thiết bị trùng tên 100%
+    387 cặp -> liên kết được 386 (1 cặp gốc đã có liên kết khác); thiết bị-
+    trung kế 160 cặp, 105 khớp vị trí -> liên kết được 103 (2 cặp sẽ tạo
+    chuỗi); 55 cặp lệch số liệu.
+- **L2 — `lib/deviceMirrorDelete.ts`** (+ test 5 ca): `deviceMirrorOriginsToDelete()`
+  tìm luồng GỐC (thiết bị) của các luồng sắp xóa. `DeviceCircuitList.tsx`
+  (`deleteCircuit`, `deleteSelectedCircuits`) và `DevicePositionMapClient.tsx`
+  (`deleteCircuitsCascade`) xóa kèm luồng gốc, nói rõ trong hộp xác nhận —
+  xóa 1 bên xóa cả cặp như bên trung kế (mục 100).
+- `docs/so-do-lien-ket.html`: cập nhật L1/L2 và thao tác "Xóa luồng".
+- **Kiểm chứng**: `verify.sh` — tsc, test (47/47), build ĐẠT, không đổi
+  migration. CHƯA bấm thử liên kết hàng loạt trên UI thật — việc này GHI dữ
+  liệu thật, do người dùng tự bấm (có bước xem trước).

@@ -66,6 +66,7 @@ import { autoCreateMirrorForCircuit, replaceMismatchedDeviceMirror, buildCounter
 import { resolveDeviceByExactOrAlias, findLooseDeviceCandidate, saveDeviceAlias, type DeviceAliasRow } from "@/lib/deviceAliases";
 import { translatePgError } from "@/lib/translatePgError";
 import { takeEditSnapshot, isUnchangedSinceSnapshot } from "@/lib/editSnapshot";
+import { deviceMirrorOriginsToDelete } from "@/lib/deviceMirrorDelete";
 import type { DeviceRow } from "@/lib/devices";
 import { findLibraryMatchByOdfAny as findLibraryMatchByOdfAnyLib, type DevicePositionMapRow } from "@/lib/devicePositionMap";
 
@@ -1362,9 +1363,17 @@ export default function DeviceCircuitList({
     const mirrorNote = mirror
       ? `\n\nLƯU Ý: luồng này đã có 1 luồng "mirror" tự sinh bên Hồ sơ ODF Trung kế ("${mirror.circuitName}") — sẽ bị xóa theo, port trung kế tương ứng trở về trạng thái trống.`
       : "";
+    // Xóa đối xứng cặp thiết bị-thiết bị (2026-12-26, lib/deviceMirrorDelete.ts):
+    // luồng này là "mirror" của 1 luồng thiết bị khác -> xóa luôn luồng gốc đó.
+    const [deviceOrigin] = deviceMirrorOriginsToDelete([c.id], circuits);
+    const originNote = deviceOrigin
+      ? `\n\nLƯU Ý: luồng này đang liên kết với luồng "${deviceOrigin.name}" (thiết bị ${deviceOrigin.deviceName ?? "?"}, Trib ${
+          deviceOrigin.tribText ?? "?"
+        }) — sẽ XÓA LUÔN luồng đó (xóa 1 bên xóa cả cặp).`
+      : "";
     if (
       !confirm(
-        `Xóa luồng "${displayName(c) || "(chưa đặt tên)"}" (thiết bị: ${c.deviceName ?? "chưa xác định"})? Không thể hoàn tác.${mirrorNote}`
+        `Xóa luồng "${displayName(c) || "(chưa đặt tên)"}" (thiết bị: ${c.deviceName ?? "chưa xác định"})? Không thể hoàn tác.${mirrorNote}${originNote}`
       )
     ) {
       return;
@@ -1375,6 +1384,10 @@ export default function DeviceCircuitList({
       setBusy(false);
       setError(translatePgError(err.message));
       return;
+    }
+    if (deviceOrigin) {
+      const { error: originErr } = await supabase.from("circuits").delete().eq("id", deviceOrigin.id);
+      if (originErr) setError(`Đã xóa luồng, nhưng xóa luồng liên kết "${deviceOrigin.name}" thất bại: ${translatePgError(originErr.message)}`);
     }
     if (mirror) {
       try {
@@ -1429,7 +1442,11 @@ export default function DeviceCircuitList({
   async function deleteSelectedCircuits() {
     if (selected.size === 0) return;
     setError(null);
-    const ids = [...selected];
+    // Kèm luồng GỐC của các luồng "mirror" thiết bị-thiết bị đang chọn (xóa
+    // đối xứng, lib/deviceMirrorDelete.ts) — gộp vào cùng danh sách để dò
+    // mirror trung kế + dọn port cho đủ.
+    const extraOrigins = deviceMirrorOriginsToDelete([...selected], circuits);
+    const ids = [...selected, ...extraOrigins.map((o) => o.id)];
     let mirrors: MirrorTrunkMatch[] = [];
     try {
       mirrors = [...(await findMirrorTrunkCircuits(supabase, ids)).values()];
@@ -1447,7 +1464,11 @@ export default function DeviceCircuitList({
     // chung (yêu cầu người dùng 2026-08-19, riêng ở Hồ sơ đấu nối) — DB xóa
     // vẫn tự chia lô 200 dòng/lượt gọi (`chunkSize` bên dưới) nên không có
     // rủi ro kỹ thuật khi bỏ giới hạn này, chỉ là rào chắn UX trước đây.
-    if (!confirmBulkDelete(`Xóa vĩnh viễn ${selected.size} luồng đã chọn? Không thể hoàn tác.${mirrorNote}`, selected.size, Infinity))
+    const originNote =
+      extraOrigins.length > 0
+        ? `\n\nLƯU Ý: ${extraOrigins.length} luồng đã chọn đang liên kết với luồng thiết bị ở đầu kia — sẽ XÓA LUÔN ${extraOrigins.length} luồng đầu kia đó (xóa 1 bên xóa cả cặp).`
+        : "";
+    if (!confirmBulkDelete(`Xóa vĩnh viễn ${selected.size} luồng đã chọn? Không thể hoàn tác.${mirrorNote}${originNote}`, selected.size, Infinity))
       return;
     setBusy(true);
     const chunkSize = 200;
@@ -1472,7 +1493,7 @@ export default function DeviceCircuitList({
       }
     }
     setBusy(false);
-    if (edit && selected.has(edit.id)) setEdit(null);
+    if (edit && ids.includes(edit.id)) setEdit(null);
     setSelected(new Set());
     router.refresh();
   }

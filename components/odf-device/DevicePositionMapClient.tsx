@@ -725,8 +725,22 @@ export default function DevicePositionMapClient({
   // dùng ĐÚNG quy trình an toàn của DeviceCircuitList.tsx (tra mirror trung
   // kế TRƯỚC khi xóa, dọn ports/transit_links SAU khi xóa) để không để sót
   // mirror mồ côi, xem lib/mirrorTrunkCircuits.ts.
-  async function deleteCircuitsCascade(ids: string[]) {
-    if (ids.length === 0) return;
+  async function deleteCircuitsCascade(selectedIds: string[]) {
+    if (selectedIds.length === 0) return;
+    // Xóa đối xứng cặp thiết bị-thiết bị (2026-12-26, lib/deviceMirrorDelete.ts):
+    // luồng đã tick là "mirror" của 1 luồng THIẾT BỊ khác -> xóa luôn luồng gốc
+    // đó (FK cascade chỉ đi chiều gốc -> mirror). Chỉ nhận gốc là luồng thiết
+    // bị (device_id có giá trị) — gốc là trung kế không thuộc quy ước này.
+    const { data: rows, error: readErr } = await supabase.from("circuits").select("id, mirror_of_id").in("id", selectedIds);
+    if (readErr) throw readErr;
+    const originIds = [...new Set((rows ?? []).map((r) => r.mirror_of_id as string | null).filter((id): id is string => !!id && !selectedIds.includes(id)))];
+    let deviceOriginIds: string[] = [];
+    if (originIds.length > 0) {
+      const { data: origins, error: originErr } = await supabase.from("circuits").select("id").in("id", originIds).not("device_id", "is", null);
+      if (originErr) throw originErr;
+      deviceOriginIds = (origins ?? []).map((o) => o.id as string);
+    }
+    const ids = [...selectedIds, ...deviceOriginIds];
     const mirrors = [...(await findMirrorTrunkCircuits(supabase, ids)).values()];
     const { error: err } = await supabase.from("circuits").delete().in("id", ids);
     if (err) throw err;
@@ -1009,7 +1023,7 @@ export default function DevicePositionMapClient({
             </label>
           ))}
         </div>
-        <p className="mt-2 text-xs text-red-700">Tick chọn luồng muốn XÓA LUÔN (không thể hoàn tác), hoặc để trống nếu chỉ muốn {actionLabel.toLowerCase()} thư viện.</p>
+        <p className="mt-2 text-xs text-red-700">Tick chọn luồng muốn XÓA LUÔN (không thể hoàn tác), hoặc để trống nếu chỉ muốn {actionLabel.toLowerCase()} thư viện. Luồng đã liên kết với đầu kia sẽ bị xóa cả cặp.</p>
         {prompt.portMove && (
           <div className="mt-3 rounded-md border border-amber-200 bg-white p-2 text-xs text-slate-700">
             <p className="font-medium text-amber-900">

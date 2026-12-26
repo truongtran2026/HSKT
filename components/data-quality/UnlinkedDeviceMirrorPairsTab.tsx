@@ -8,15 +8,20 @@ import { rowAnchor } from "@/lib/deviceCircuitAnchor";
 import { supabase } from "@/lib/supabase";
 import { translatePgError } from "@/lib/translatePgError";
 import { useCollapsed } from "@/lib/useCollapsed";
+import BulkLinkPanel from "@/components/data-quality/BulkLinkPanel";
+import type { MirrorLinkCandidate } from "@/lib/bulkMirrorLink";
 
 // Khung rà soát "2 luồng THIẾT BỊ-THIẾT BỊ (cả 2 đầu local ADN1) đã có sẵn cả
 // 2 phía, khớp đúng thiết bị đích + Trib, nhưng chưa liên kết mirror_of_id"
 // (yêu cầu người dùng 2026-08-02, "Còn trường hợp đấu nối giữa 02 thiết bị
 // nữa" — tiếp ngay sau UnlinkedMirrorPairsTab.tsx cho device-trunk, xem lib/
-// unlinkedMirrorPairs.ts "LOẠI 4" để hiểu đầy đủ). Cùng nguyên tắc an toàn:
-// KHÔNG có nút "liên kết hàng loạt", mỗi dòng tự tick xác nhận rồi mới bấm
-// "Liên kết" được, % giống tên chỉ để gợi ý độ tin cậy. Cùng tùy chọn đồng bộ
-// tên/giao tiếp (mặc định KHÔNG đồng bộ) như bên device-trunk.
+// unlinkedMirrorPairs.ts "LOẠI 4" để hiểu đầy đủ). Mỗi dòng tự tick xác nhận
+// rồi mới bấm "Liên kết" được, % giống tên chỉ để gợi ý độ tin cậy. Cùng tùy
+// chọn đồng bộ tên/giao tiếp (mặc định KHÔNG đồng bộ) như bên device-trunk.
+// Từ 2026-12-26 (người dùng đồng ý đổi lại quyết định cũ): thêm nút liên kết
+// HÀNG LOẠT nhưng CHỈ cho cặp trùng tên 100% (đã khớp thiết bị đích + Trib
+// sẵn) — có xem trước + tự loại cặp không an toàn (xem BulkLinkPanel.tsx,
+// lib/bulkMirrorLink.ts). Cặp dưới 100% vẫn xác nhận từng cặp như cũ.
 export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: UnlinkedDeviceDevicePair[] }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -42,6 +47,22 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: Unlinke
   }
 
   const remaining = useMemo(() => items.filter((it) => !linkedKeys.has(pairKey(it))), [items, linkedKeys]);
+
+  // Ứng viên liên kết hàng loạt: chỉ cặp trùng tên 100% (sau chuẩn hóa).
+  // A = luồng nguồn (giữ mirror_of_id null), B = luồng được gắn — đúng chiều
+  // của nút "Liên kết" từng cặp (linkDeviceDevicePair).
+  const exactCandidates = useMemo<MirrorLinkCandidate[]>(
+    () =>
+      remaining
+        .filter((it) => it.similarity >= 100)
+        .map((it) => ({
+          key: pairKey(it),
+          originId: it.circuitAId,
+          mirrorId: it.circuitBId,
+          label: `${it.circuitADeviceName ?? "?"} (${it.circuitATrib ?? "?"}) ↔ ${it.circuitBDeviceName ?? "?"} (${it.circuitBTrib ?? "?"}): ${it.circuitAName}`,
+        })),
+    [remaining]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -116,6 +137,15 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: Unlinke
         tự xóa theo bên kia — nếu 2 tên khác hẳn nhau, nhiều khả năng KHÔNG phải cùng luồng, đừng tick.
       </p>
       {error && <p className="mt-1 text-xs text-red-600">Lỗi: {error}</p>}
+
+      <BulkLinkPanel
+        candidates={exactCandidates}
+        buttonLabel={`Liên kết tất cả ${exactCandidates.length} cặp trùng tên 100%...`}
+        onLinked={(keys) => {
+          setLinkedKeys((prev) => new Set([...prev, ...keys]));
+          router.refresh();
+        }}
+      />
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <input
