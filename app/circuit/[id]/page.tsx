@@ -37,7 +37,9 @@ async function findPair(supabase: SupabaseClient, id: string): Promise<CircuitPa
   return pairs.find((p) => p.deviceCircuitId === id || p.trunkCircuitId === id) ?? null;
 }
 
-export default async function CircuitDetailPage({ params }: { params: { id: string } }) {
+export default async function CircuitDetailPage(props: { params: Promise<{ id: string }> }) {
+  // Từ Next.js 15, params là Promise nên phải await trước khi đọc.
+  const params = await props.params;
   const supabase = await createSupabaseServerClient();
   const pair = await findPair(supabase, params.id);
 

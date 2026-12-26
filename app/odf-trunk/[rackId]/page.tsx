@@ -69,7 +69,9 @@ interface RawCircuit {
 // 2026-08-08 — xem giải thích chung ở app/dashboard/page.tsx) — 1 query nhỏ
 // riêng (chỉ lấy "code"), KHÔNG dùng chung getRackAndPorts() bên dưới (query
 // đó kéo theo toàn bộ port của rack, lãng phí nếu chỉ cần 1 chữ cho tiêu đề).
-export async function generateMetadata({ params }: { params: { rackId: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ rackId: string }> }): Promise<Metadata> {
+  // Từ Next.js 15, params là Promise nên phải await trước khi đọc.
+  const params = await props.params;
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.from("racks").select("code").eq("id", params.rackId).maybeSingle();
   return { title: data ? `Rack ${data.code}` : "Chi tiết rack" };
@@ -218,7 +220,9 @@ function RackDetailBodySkeleton() {
   );
 }
 
-export default async function RackDetailPage({ params }: { params: { rackId: string } }) {
+export default async function RackDetailPage(props: { params: Promise<{ rackId: string }> }) {
+  // Từ Next.js 15, params là Promise nên phải await trước khi đọc.
+  const params = await props.params;
   const supabase = await createSupabaseServerClient();
   const data = await getRackAndPorts(supabase, params.rackId);
   if (!data) notFound();
