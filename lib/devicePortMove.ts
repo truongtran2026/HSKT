@@ -242,7 +242,11 @@ export function planDevicePortMove(params: {
   if (!deviceChanged && oldKey === newKey) return { ok: false, error: "Thiết bị và Trib mới trùng hiện tại — không có gì để chuyển." };
 
   // Đổi kiểu viết tên thiết bị ở 1 chỗ đang ghi tên thiết bị CŨ.
-  const deviceTextFor = (writtenOld: string) => (deviceChanged ? restyleDeviceName(writtenOld, newDeviceName) : writtenOld);
+  // Chữ thiết bị trong "Chuyển tiếp"/"Vị trí ODF (tiếp theo)" luôn ghi ĐÚNG tên
+  // trong Danh mục (có tiền tố "ADN1.") — chuẩn từ 2026-12-26 (xem
+  // buildCounterpartNextPosition). Tên LUỒNG vẫn giữ kiểu viết sẵn có
+  // (restyleDeviceName ở suggestRenamedCircuitName).
+  const deviceTextFor = (_writtenOld: string) => newDeviceName;
 
   // 1 Trib = 1 cổng vật lý = đúng 1 luồng (cùng quy tắc findDuplicateDeviceTrib
   // ở DeviceCircuitList.tsx). Cổng mới đang có luồng khác thì phải xử lý

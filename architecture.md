@@ -6530,3 +6530,46 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
 - **Kiểm chứng**: `verify.sh` — tsc, test (55/55), build ĐẠT, không đổi
   migration. Dry-run trên dữ liệu thật ra đúng 3 nhóm như trên. CHƯA bấm thử
   trên UI (các nút đều GHI dữ liệu thật — người dùng tự bấm, có xem trước).
+
+## 125. Chuẩn hóa tên thiết bị theo Danh mục (đủ tiền tố "ADN1.") + phân loại lại cặp thiết bị-thiết bị (2026-12-26)
+
+- **Yêu cầu người dùng** (nhiều tin nhắn liền nhau): khớp đủ thì cứ liên kết;
+  chỉ lệch tên thiết bị thì chờ xác nhận nhưng phải đủ số liệu; lệch số liệu
+  thì giữ 2 bên, hiện số liệu để đẩy 1 bên sang bên kia hoặc xóa cả 2. "Thiếu
+  tiền tố ADN1 thì hầu như là đúng nếu thiết bị và port ok. Riêng PE#2 thì có
+  02 loại là PE#2.MX960 và MX2020 nên chưa làm gì cả". "Nếu thiếu tiền tố thì
+  đưa về đúng có tiền tố rồi edit luôn cả 2 bên... ngày xưa chưa có tiền tố,
+  sau này hồ sơ chuẩn hóa thì có tiền tố của node để phân biệt nên còn tồn
+  cũ, lúc này thì cũ cũng update luôn, thư viện còn cũ thì update luôn... và
+  tên luồng update theo".
+- **Đổi chuẩn ghi**: `buildCounterpartNextPosition` (lib/deviceDeviceSync.ts)
+  KHÔNG bỏ tiền tố "ADN1." nữa — "Vị trí ODF (tiếp theo)" do hệ thống tự tạo/
+  tự đồng bộ ghi đúng tên trong Danh mục. `planDevicePortMove` cũng ghi tên
+  chuẩn trong Chuyển tiếp/"tiếp theo". (Ghi chú "cosmetic" ở mục 110 hết hiệu lực.)
+- **`lib/devicePrefixNormalize.ts`** (mới, + test 5 ca) — `planPrefixNormalization()`
+  (thuần): "Vị trí ODF (tiếp theo)", Chuyển tiếp (từng dòng transit), Thư viện
+  -> đúng tên Danh mục; tên luồng -> chỉ THÊM tiền tố cho tên thiết bị ghi
+  trơn ngay trước "(port)", theo kiểu tiền tố tên đó đang dùng ("AĐN1." hay
+  "ADN1."). Chỉ đổi khi khớp ĐÚNG 1 thiết bị (chính xác bỏ tiền tố, hoặc bí
+  danh đã xác nhận) — tên khớp nhiều thiết bị ("PE#2") / tên tuyến cáp / trạm
+  khác không đụng. Thư viện đổi tên xong trùng (thiết bị, Trib): cùng ODF ->
+  xóa dòng thừa; khác ODF -> mâu thuẫn, để nguyên. `applyPrefixNormalization()`
+  ghi theo lô 10.
+  - `components/data-quality/PrefixNormalizePanel.tsx` (mới, operator/admin):
+    "Kiểm tra" (CHỈ lúc bấm mới tải dữ liệu — không làm trang chậm) -> xem
+    trước đủ danh sách từng loại -> "Xác nhận cập nhật N chỗ".
+  - Dry-run dữ liệu thật: tiếp theo 756, Chuyển tiếp 20, thư viện đổi tên 1419
+    + xóa trùng 8, tên luồng 10; mâu thuẫn thư viện 2 (BNG#1 7/0/0, MPE#4 3/0/2
+    — đã biết từ mục 110, chờ người dùng kiểm tra).
+- **`lib/deviceDevicePairDetail.ts`**: "tiếp theo" chỉ ghi tọa độ ODF (đúng)
+  mà thiếu "- thiết bị (Trib)" -> xếp vào nhóm "chỉ lệch tên thiết bị" (10 cặp
+  MRSE3C-OMS3255), không còn là lệch số liệu. `ambiguousWith`: tên đang ghi là
+  tiền tố của thiết bị KHÁC (vd "PE#2" -> cả PE#2-MX960 lẫn PE#2-MX2020) ->
+  cảnh báo đỏ ở nhóm + từng cặp. `deviceSpellingFixUpdates` ghi đúng tên ở
+  CẢ 2 bên. Liên kết cặp khớp đủ (hàng loạt hoặc từng cặp) cũng ghi lại tên
+  đúng 2 bên. Nhóm tên có nút "xem N cặp" (lọc danh sách đúng nhóm). Cặp lệch
+  số liệu: thêm "Xóa cả 2 luồng" (`deleteDeviceDevicePair`, dọn mirror trung kế).
+- **Kiểm chứng**: `verify.sh` — tsc, test (63/63), build ĐẠT, không đổi
+  migration. CHƯA bấm thử trên UI: các nút đều GHI dữ liệu thật — người dùng
+  tự bấm sau khi xem trước. Thứ tự khuyên dùng: (1) Chuẩn hóa tên thiết bị, (2)
+  Liên kết cặp khớp đủ, (3) xác nhận từng nhóm tên, (4) xử lý cặp lệch số liệu.

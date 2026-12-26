@@ -5,6 +5,7 @@ import {
   computeDeviceDeviceSync,
   deviceSpellingFixUpdates,
   syncAndLinkDeviceDevicePair,
+  deleteDeviceDevicePair,
   type DeviceDevicePairDetail,
   type DirectionCheck,
 } from "@/lib/deviceDevicePairDetail";
@@ -28,6 +29,7 @@ function Mark({ ok }: { ok: boolean | null }) {
 
 function directionText(c: DirectionCheck): string {
   if (c.ok) return "khớp";
+  if (c.missingDevicePart) return "ODF đúng, chưa ghi tên thiết bị + Trib";
   const bad = [!c.odf && "ODF", !c.trib && "Trib", !c.device && `tên thiết bị (đang ghi "${c.writtenDevice ?? "?"}")`].filter(Boolean);
   return `lệch ${bad.join(", ")}`;
 }
@@ -40,6 +42,27 @@ export default function DeviceDevicePairPanel({ detail, onDone }: { detail: Devi
 
   const mode: "none" | "spelling" | "choose" = detail.allMatch ? "none" : detail.onlyDeviceSpelling ? "spelling" : "choose";
   const preview = choice ? computeDeviceDeviceSync(choice === "a" ? a : b, choice === "a" ? b : a) : null;
+
+  const ambiguous = [...new Set([...checks.aToB.ambiguousWith, ...checks.bToA.ambiguousWith])];
+
+  async function removeBoth() {
+    if (
+      !confirm(
+        `Xóa CẢ 2 luồng?\n\nA: "${a.name}" (${a.deviceName ?? "?"}, Trib ${a.trib ?? "?"})\nB: "${b.name}" (${b.deviceName ?? "?"}, Trib ${b.trib ?? "?"})\n\nChỉ dùng khi cả 2 đều không còn dùng thật. Không thể hoàn tác.`
+      )
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteDeviceDevicePair(supabase, detail);
+      onDone(detail.key);
+    } catch (e) {
+      setError(e instanceof Error ? translatePgError(e.message) : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function apply(from: "a" | "b" | "spelling" | "none") {
     setBusy(true);
@@ -136,11 +159,25 @@ export default function DeviceDevicePairPanel({ detail, onDone }: { detail: Devi
         <div className="mt-2 border-t border-slate-100 pt-2">
           {mode === "none" && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-emerald-700">Khớp đủ — chỉ cần gắn liên kết, không đổi dữ liệu bên nào.</span>
+              <span className="text-emerald-700">
+                Khớp đủ — gắn liên kết
+                {deviceSpellingFixUpdates(detail).length > 0 ? " (kèm ghi đúng tên thiết bị đủ tiền tố:" : "."}
+                {deviceSpellingFixUpdates(detail).map((u) => (
+                  <span key={u.circuitId} className="block text-slate-600">
+                    &quot;{u.from ?? "—"}&quot; → &quot;<b>{u.to}</b>&quot;
+                  </span>
+                ))}
+                {deviceSpellingFixUpdates(detail).length > 0 ? ")" : ""}
+              </span>
               <button type="button" className="btn-primary px-2 py-0.5 text-xs" onClick={() => apply("none")} disabled={busy}>
                 {busy ? "Đang liên kết..." : "Liên kết"}
               </button>
             </div>
+          )}
+          {mode === "spelling" && ambiguous.length > 0 && (
+            <p className="mb-1 font-medium text-red-700">
+              ⚠ Tên đang ghi cũng có thể là thiết bị khác: {ambiguous.join(", ")} — kiểm tra thực tế trước khi ghi.
+            </p>
           )}
           {mode === "spelling" && (
             <div className="flex flex-wrap items-center gap-2">
@@ -171,6 +208,16 @@ export default function DeviceDevicePairPanel({ detail, onDone }: { detail: Devi
                 </label>
                 <button type="button" className="btn-primary px-2 py-0.5 text-xs disabled:opacity-50" onClick={() => choice && apply(choice)} disabled={!choice || busy}>
                   {busy ? "Đang áp dụng..." : "Áp dụng + liên kết"}
+                </button>
+                <span className="text-slate-400">hoặc để nguyên cả 2 bên</span>
+                <button
+                  type="button"
+                  className="ml-auto rounded border border-red-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  onClick={removeBoth}
+                  disabled={busy}
+                  title="Xóa cả 2 luồng (khi cả 2 đều không còn dùng thật)"
+                >
+                  Xóa cả 2 luồng
                 </button>
               </div>
               {preview && (

@@ -184,7 +184,13 @@ export function buildCounterpartNextPosition(params: {
   sourceDeviceName: string | null;
   sourceTrib: string | null;
 }): string {
-  const sourceDeviceBareName = (params.sourceDeviceName ?? "").replace(/^ADN1\.\s*/i, "").replace(/^AĐN1\.\s*/i, "");
+  // GIỮ NGUYÊN tên đầy đủ có tiền tố trạm (vd "ADN1.IDC#1") — đổi 2026-12-26
+  // theo người dùng: "ngày xưa chưa có tiền tố, sau này hồ sơ chuẩn hóa thì có
+  // tiền tố của node để phân biệt". Trước đây công thức CỐ Ý bỏ "ADN1." nên
+  // 756 dòng "Vị trí ODF (tiếp theo)" ghi tên trơn (xem mục 110 ghi chú
+  // "cosmetic"); nay chuẩn là đúng tên trong Danh mục thiết bị. Tên biến giữ
+  // nguyên để diff gọn.
+  const sourceDeviceBareName = (params.sourceDeviceName ?? "").trim();
   const ownKey = normalizeDevicePositionKey(params.counterpartOwnPosition ?? "");
   const sourceOwnKey = normalizeDevicePositionKey(params.sourceOwnPosition ?? "");
   const nextOdfPart = ownKey && sourceOwnKey && ownKey === sourceOwnKey ? "Kết nối trực tiếp" : params.sourceOwnPosition ?? "";

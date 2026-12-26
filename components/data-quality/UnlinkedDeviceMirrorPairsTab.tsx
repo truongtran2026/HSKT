@@ -39,6 +39,9 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: DeviceD
   const [page, setPage] = useState(0);
   const [linkedKeys, setLinkedKeys] = useState<Set<string>>(new Set());
   const [confirmedGroups, setConfirmedGroups] = useState<Set<string>>(new Set());
+  // Lọc danh sách bên dưới đúng 1 nhóm tên (bấm "xem N cặp") để xem đủ số
+  // liệu từng cặp trước khi tick xác nhận cả nhóm.
+  const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const { collapsed, toggle } = useCollapsed("hskt:collapsed:unlinkedDeviceMirrorPairs");
 
   const remaining = useMemo(() => items.filter((it) => !linkedKeys.has(it.key)), [items, linkedKeys]);
@@ -56,14 +59,21 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: DeviceD
     [spellingGroups, confirmedGroups]
   );
 
+  const groupKeysFilter = useMemo(() => {
+    if (!groupFilter) return null;
+    const g = spellingGroups.find((x) => x.key === groupFilter);
+    return new Set((g?.pairs ?? []).map((p) => p.key));
+  }, [groupFilter, spellingGroups]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return remaining.filter((it) => {
+      if (groupKeysFilter && !groupKeysFilter.has(it.key)) return false;
       if (category !== "all" && categoryOf(it) !== category) return false;
       if (!q) return true;
       return [it.a.name, it.b.name, it.a.deviceName, it.b.deviceName, it.a.own, it.b.own, it.a.next, it.b.next].some((v) => (v ?? "").toLowerCase().includes(q));
     });
-  }, [remaining, search, category]);
+  }, [remaining, search, category, groupKeysFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageClamped = Math.min(page, pageCount - 1);
@@ -113,8 +123,14 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: DeviceD
 
           <div className="mt-3 rounded border border-emerald-200 bg-white p-2">
             <p className="text-sm font-medium text-emerald-800">1. Khớp đủ — {counts.full} cặp</p>
-            <p className="text-xs text-slate-600">Tên, ODF + Trib + thiết bị 2 chiều và giao tiếp đều khớp: chỉ cần gắn liên kết, không đổi dữ liệu.</p>
-            <BulkLinkPanel candidates={fullCandidates} buttonLabel={`Liên kết ${fullCandidates.length} cặp khớp đủ...`} onLinked={markLinked} />
+            <p className="text-xs text-slate-600">Tên, ODF + Trib + thiết bị 2 chiều và giao tiếp đều khớp: gắn liên kết luôn, tên thiết bị trong Vị trí ODF (tiếp theo) 2 bên ghi lại đúng Danh mục (đủ tiền tố).</p>
+            <BulkLinkPanel
+              candidates={fullCandidates}
+              buttonLabel={`Liên kết ${fullCandidates.length} cặp khớp đủ...`}
+              previewNote="ô Vị trí ODF (tiếp theo) 2 bên được ghi đúng tên thiết bị trong Danh mục (đủ tiền tố ADN1.) nếu đang ghi khác, ODF và Trib giữ nguyên; rồi gắn liên kết."
+              execute={(eligible, onProgress) => executeSpellingFixAndLink(supabase, detailsByKey, eligible, onProgress, "none")}
+              onLinked={markLinked}
+            />
           </div>
 
           {spellingGroups.length > 0 && (
@@ -146,6 +162,22 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: DeviceD
                         />
                         &quot;<b>{g.written}</b>&quot; là thiết bị &quot;<b>{g.actual}</b>&quot; — {g.pairs.length} cặp
                       </label>
+                      <button
+                        type="button"
+                        className="text-sky-700 underline hover:text-sky-900"
+                        onClick={() => {
+                          setGroupFilter(groupFilter === g.key ? null : g.key);
+                          setCategory("all");
+                          setPage(0);
+                        }}
+                      >
+                        {groupFilter === g.key ? "bỏ lọc" : `xem ${g.pairs.length} cặp`}
+                      </button>
+                      {g.ambiguousWith.length > 0 && (
+                        <span className="basis-full font-medium text-red-700">
+                          ⚠ Tên này cũng có thể là: {g.ambiguousWith.join(", ")} — kiểm tra thực tế trước khi tick.
+                        </span>
+                      )}
                       {sample && (
                         <span className="text-slate-500">
                           vd: &quot;{sample.from}&quot; → &quot;{sample.to}&quot;
@@ -192,6 +224,11 @@ export default function UnlinkedDeviceMirrorPairsTab({ items }: { items: DeviceD
               }}
             />
             <span className="text-xs text-sky-600">{filtered.length} cặp</span>
+            {groupFilter && (
+              <button type="button" className="text-xs text-sky-700 underline" onClick={() => setGroupFilter(null)}>
+                Đang lọc 1 nhóm tên — bỏ lọc
+              </button>
+            )}
             <label className="ml-auto flex items-center gap-1 text-xs text-sky-700">
               Số dòng/trang:
               <select

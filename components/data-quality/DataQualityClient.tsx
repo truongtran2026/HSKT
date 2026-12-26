@@ -29,6 +29,7 @@ import TransitFormatWarning from "@/components/odf-trunk/TransitFormatWarning";
 import TrunkMissingDeviceMirrorTab from "@/components/data-quality/TrunkMissingDeviceMirrorTab";
 import UnlinkedMirrorPairsTab from "@/components/data-quality/UnlinkedMirrorPairsTab";
 import UnlinkedDeviceMirrorPairsTab from "@/components/data-quality/UnlinkedDeviceMirrorPairsTab";
+import PrefixNormalizePanel from "@/components/data-quality/PrefixNormalizePanel";
 import TransitPositionMismatchTab from "@/components/data-quality/TransitPositionMismatchTab";
 import DeviceLibraryMismatchTab from "@/components/data-quality/DeviceLibraryMismatchTab";
 import MismatchedLinkedPairsTab from "@/components/data-quality/MismatchedLinkedPairsTab";
@@ -110,6 +111,10 @@ export default function DataQualityClient({
       </p>
 
       <ScanFillGapsPanel trunkRackCodes={trunkRackCodes} deviceRackCodes={deviceRackCodes} deviceNames={deviceNames} />
+
+      {/* Nên chạy TRƯỚC khi liên kết các cặp bên dưới (2026-12-26): chuẩn hóa
+          tên thiết bị xong thì so khớp 2 bên chính xác hơn. */}
+      <PrefixNormalizePanel />
 
       <div className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
         <TabButton active={tab === "sync"} onClick={() => setTab("sync")} count={syncCount}>

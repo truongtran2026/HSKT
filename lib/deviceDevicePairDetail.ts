@@ -5,6 +5,7 @@ import { hasPositionChanged } from "@/lib/circuitPairSync";
 import { buildCounterpartNextPosition } from "@/lib/deviceDeviceSync";
 import { planBulkMirrorLinks, fetchExistingMirrorLinks, type MirrorLinkCandidate } from "@/lib/bulkMirrorLink";
 import { resolveDeviceByExactOrAlias, type DeviceAliasRow } from "@/lib/deviceAliases";
+import { findMirrorTrunkCircuits, cleanupAfterMirrorCascade } from "@/lib/mirrorTrunkCircuits";
 import type { UnlinkedDeviceDevicePair } from "@/lib/unlinkedMirrorPairs";
 import type { DeviceCircuitRow } from "@/lib/deviceCircuits";
 import type { DevicePositionMapRow } from "@/lib/devicePositionMap";
@@ -45,8 +46,17 @@ export interface DirectionCheck {
   odf: boolean;
   trib: boolean;
   device: boolean;
-  /** Tên thiết bị đang ghi trong "tiếp theo" (để hiện khi lệch). */
+  /** Tên thiết bị đang ghi trong "tiếp theo" (để hiện khi lệch). null khi
+   *  "tiếp theo" chỉ ghi tọa độ ODF, chưa ghi "- thiết bị (Trib)". */
   writtenDevice: string | null;
+  /** "tiếp theo" chỉ có tọa độ ODF (đúng), thiếu phần "- thiết bị (Trib)" —
+   *  dữ liệu cũ nhập trước khi có form 3 ô (architecture.md mục 8.6). */
+  missingDevicePart: boolean;
+  /** Thiết bị KHÁC trong Danh mục cũng có thể là tên đang ghi (tên thật bắt
+   *  đầu bằng tên đang ghi) — vd "PE#2" vừa là "ADN1.PE#2-MX960" vừa là
+   *  "ADN1.PE#2-MX2020" (người dùng 2026-12-26: "PE#2 có 02 loại... đợi tôi
+   *  check thực tế"). Có giá trị = KHÔNG được tự coi là cùng thiết bị. */
+  ambiguousWith: string[];
   ok: boolean;
 }
 
@@ -72,7 +82,8 @@ export interface DeviceDevicePairDetail {
    *  tiếp. Đối phương và thư viện chỉ để tham khảo, không chặn. */
   allMatch: boolean;
   /** Tên + giao tiếp + ODF + Trib 2 chiều đều khớp, CHỈ tên thiết bị ghi trong
-   *  "tiếp theo" khác tên thật -> sửa được bằng cách ghi lại đúng tên. */
+   *  "tiếp theo" khác tên thật (hoặc chưa ghi tên thiết bị) -> sửa được bằng
+   *  cách ghi lại đủ "ODF - thiết bị (Trib)". */
   onlyDeviceSpelling: boolean;
 }
 
@@ -102,16 +113,26 @@ export function checkDirection(
 ): DirectionCheck {
   const a = splitOdfDeviceStructure(actual ?? "");
   const e = splitOdfDeviceStructure(expected);
+  if (!a.matched && e.matched && actual && odfEqual(actual, e.odfPart ?? null)) {
+    // Chỉ ghi tọa độ ODF và tọa độ đó ĐÚNG — không có gì sai để coi là lệch
+    // ODF/Trib, chỉ thiếu tên thiết bị + Trib (sửa được bằng cách ghi đủ).
+    return { odf: true, trib: true, device: false, writtenDevice: null, missingDevicePart: true, ambiguousWith: [], ok: false };
+  }
   if (!a.matched || !e.matched) {
     const same = textKey(actual) === textKey(expected);
-    return { odf: same, trib: same, device: same, writtenDevice: a.deviceName ?? null, ok: same };
+    return { odf: same, trib: same, device: same, writtenDevice: a.deviceName ?? null, missingDevicePart: false, ambiguousWith: [], ok: same };
   }
   const odf = odfEqual(a.odfPart ?? null, e.odfPart ?? null);
   const trib = textKey(a.port ?? null) === textKey(e.port ?? null);
   const written = a.deviceName ?? "";
   let device = normalizeDeviceNameKey(written) === normalizeDeviceNameKey(e.deviceName ?? "");
   if (!device && expectedDevice) device = resolveDeviceByExactOrAlias(written, devices, aliases)?.id === expectedDevice.id;
-  return { odf, trib, device, writtenDevice: written || null, ok: odf && trib && device };
+  const writtenKey = normalizeDeviceNameKey(written);
+  const ambiguousWith =
+    !device && writtenKey
+      ? devices.filter((d) => d.id !== expectedDevice?.id && normalizeDeviceNameKey(d.name).startsWith(writtenKey)).map((d) => d.name)
+      : [];
+  return { odf, trib, device, writtenDevice: written || null, missingDevicePart: false, ambiguousWith, ok: odf && trib && device };
 }
 
 function sideOf(c: DeviceCircuitRow, libraryOdf: string | null): DeviceSide {
@@ -219,13 +240,16 @@ export function computeDeviceDeviceSync(source: DeviceSide, target: DeviceSide) 
   };
 }
 
-/** Cặp chỉ lệch cách ghi tên thiết bị: ghi lại "tiếp theo" của (các) bên lệch
- *  bằng đúng giá trị theo công thức (ODF + Trib giữ nguyên vì đã khớp, chỉ tên
- *  thiết bị đổi thành tên thật trong Danh mục). */
+/** Ghi lại "tiếp theo" của CẢ 2 bên bằng đúng giá trị theo công thức (ODF +
+ *  Trib giữ nguyên vì đã khớp; tên thiết bị = tên thật trong Danh mục, ĐỦ tiền
+ *  tố "ADN1." — người dùng 2026-12-26: "nếu thiếu tiền tố thì đưa về đúng có
+ *  tiền tố rồi edit luôn cả 2 bên"). Chỉ bên nào chữ đang ghi khác mới ghi.
+ *  Dùng cho cặp khớp đủ lẫn cặp chỉ lệch tên thiết bị (KHÔNG dùng cho cặp lệch
+ *  ODF/Trib — cặp đó phải chọn bên đúng). */
 export function deviceSpellingFixUpdates(d: DeviceDevicePairDetail): { circuitId: string; from: string | null; to: string }[] {
   const out: { circuitId: string; from: string | null; to: string }[] = [];
-  if (!d.checks.aToB.device) out.push({ circuitId: d.a.circuitId, from: d.a.next, to: d.expectedANext });
-  if (!d.checks.bToA.device) out.push({ circuitId: d.b.circuitId, from: d.b.next, to: d.expectedBNext });
+  if (d.expectedANext && (d.a.next ?? "").trim() !== d.expectedANext) out.push({ circuitId: d.a.circuitId, from: d.a.next, to: d.expectedANext });
+  if (d.expectedBNext && (d.b.next ?? "").trim() !== d.expectedBNext) out.push({ circuitId: d.b.circuitId, from: d.b.next, to: d.expectedBNext });
   return out;
 }
 
@@ -260,7 +284,7 @@ export async function syncAndLinkDeviceDevicePair(
     const target = from === "a" ? detail.b : detail.a;
     const { error } = await client.from("circuits").update(computeDeviceDeviceSync(source, target)).eq("id", target.circuitId);
     if (error) throw error;
-  } else if (from === "spelling") {
+  } else if ((from === "spelling" || from === "none") && (detail.allMatch || detail.onlyDeviceSpelling)) {
     for (const u of deviceSpellingFixUpdates(detail)) {
       const { error } = await client.from("circuits").update({ device_position_next: u.to }).eq("id", u.circuitId);
       if (error) throw error;
@@ -287,7 +311,8 @@ export async function executeSpellingFixAndLink(
   client: SupabaseClient,
   detailsByKey: Map<string, DeviceDevicePairDetail>,
   eligible: MirrorLinkCandidate[],
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  mode: "spelling" | "none" = "spelling"
 ): Promise<{ linkedKeys: string[]; failed: { candidate: MirrorLinkCandidate; message: string }[] }> {
   const existing = await fetchExistingMirrorLinks(client);
   const linkedKeys: string[] = [];
@@ -300,7 +325,7 @@ export async function executeSpellingFixAndLink(
         const d = detailsByKey.get(c.key);
         if (!d) return { c, message: "không tìm thấy dữ liệu cặp" };
         try {
-          await syncAndLinkDeviceDevicePair(client, d, "spelling", existing);
+          await syncAndLinkDeviceDevicePair(client, d, mode, existing);
           return { c, message: null };
         } catch (e) {
           return { c, message: e instanceof Error ? e.message : String(e) };
@@ -318,18 +343,43 @@ export async function executeSpellingFixAndLink(
 
 /** Nhóm các cặp chỉ lệch tên thiết bị theo (tên đang ghi -> thiết bị thật),
  *  để người dùng xác nhận 1 lần cho cả nhóm thay vì từng cặp. */
-export function groupDeviceSpelling(details: DeviceDevicePairDetail[]): { key: string; written: string; actual: string; pairs: DeviceDevicePairDetail[] }[] {
-  const groups = new Map<string, { key: string; written: string; actual: string; pairs: DeviceDevicePairDetail[] }>();
+export interface DeviceSpellingGroup {
+  key: string;
+  written: string;
+  actual: string;
+  /** Thiết bị khác cũng có thể là tên đang ghi — có giá trị thì phải kiểm tra thực tế. */
+  ambiguousWith: string[];
+  pairs: DeviceDevicePairDetail[];
+}
+
+export function groupDeviceSpelling(details: DeviceDevicePairDetail[]): DeviceSpellingGroup[] {
+  const groups = new Map<string, DeviceSpellingGroup>();
   for (const d of details) {
     if (!d.onlyDeviceSpelling) continue;
     // Bên nào ghi lệch: "tiếp theo" của A lệch -> A ghi sai tên của B, và ngược lại.
     const parts: [string, string][] = [];
-    if (!d.checks.aToB.device) parts.push([d.checks.aToB.writtenDevice ?? "?", d.b.deviceName ?? "?"]);
-    if (!d.checks.bToA.device) parts.push([d.checks.bToA.writtenDevice ?? "?", d.a.deviceName ?? "?"]);
+    const written = (c: DirectionCheck) => (c.missingDevicePart ? "(chỉ ghi ODF, chưa ghi tên thiết bị)" : c.writtenDevice ?? "?");
+    if (!d.checks.aToB.device) parts.push([written(d.checks.aToB), d.b.deviceName ?? "?"]);
+    if (!d.checks.bToA.device) parts.push([written(d.checks.bToA), d.a.deviceName ?? "?"]);
     const key = parts.map(([w, a]) => `${w}=>${a}`).join(" + ");
-    const g = groups.get(key) ?? { key, written: parts.map((p) => p[0]).join(" + "), actual: parts.map((p) => p[1]).join(" + "), pairs: [] };
+    const g = groups.get(key) ?? { key, written: parts.map((p) => p[0]).join(" + "), actual: parts.map((p) => p[1]).join(" + "), ambiguousWith: [], pairs: [] };
+    for (const n of [...d.checks.aToB.ambiguousWith, ...d.checks.bToA.ambiguousWith]) if (!g.ambiguousWith.includes(n)) g.ambiguousWith.push(n);
     g.pairs.push(d);
     groups.set(key, g);
   }
   return [...groups.values()].sort((x, y) => y.pairs.length - x.pairs.length);
+}
+
+/**
+ * Xóa CẢ 2 luồng của 1 cặp lệch số liệu (người dùng 2026-12-26: "tạm giữ hai
+ * bên... hoặc xóa cả hai nếu trống hết"). Cùng quy trình an toàn với xóa luồng
+ * ở Hồ sơ đấu nối: tra mirror trung kế TRƯỚC (FK cascade sẽ xóa theo), xóa,
+ * rồi dọn ports.status/transit_links của mirror đó (lib/mirrorTrunkCircuits.ts).
+ */
+export async function deleteDeviceDevicePair(client: SupabaseClient, detail: DeviceDevicePairDetail): Promise<void> {
+  const ids = [detail.a.circuitId, detail.b.circuitId];
+  const mirrors = [...(await findMirrorTrunkCircuits(client, ids)).values()];
+  const { error } = await client.from("circuits").delete().in("id", ids);
+  if (error) throw error;
+  if (mirrors.length > 0) await cleanupAfterMirrorCascade(client, mirrors);
 }
