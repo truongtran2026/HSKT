@@ -27,17 +27,25 @@ export const metadata: Metadata = { title: "Chất lượng dữ liệu" };
 
 export default async function DataQualityPage() {
   const supabase = await createSupabaseServerClient();
-  const [devices, circuits, trunkPorts, ignoredPairs, trunkMissingDeviceItems, devicePositionMap] = await Promise.all([
+  const [devices, circuits, trunkPorts, ignoredPairs, devicePositionMap] = await Promise.all([
     fetchDevices(supabase),
     fetchDeviceCircuits(supabase),
     fetchAllOdfPorts(supabase),
     fetchIgnoredDevicePairs(supabase),
-    findTrunkCircuitsMissingDeviceMirror(supabase),
     fetchDevicePositionMap(supabase),
   ]);
   // fetchNonConformingTransitLinks/findUnlinkedMirrorPairs cần trunkPorts đã
-  // tải xong (đối chiếu phần ODF bên trong) nên chờ riêng, không gộp Promise.all.
-  const nonConformingTransit = await fetchNonConformingTransitLinks(supabase, trunkPorts);
+  // tải xong (đối chiếu phần ODF bên trong) nên chờ riêng ở đợt 2 này. 3 việc
+  // trong đợt 2 không phụ thuộc nhau nên chạy cùng lúc (2026-12-26).
+  //
+  // transitPositionMismatches: ô "Chuyển tiếp" ghi sai tọa độ ODF so với Vị trí
+  // thiết bị đã xác nhận (yêu cầu người dùng 2026-08-02, phát hiện từ ca thật
+  // ADN1.P2(2/1/2) — xem lib/transitPositionMismatches.ts).
+  const [nonConformingTransit, transitPositionMismatches, trunkMissingDeviceItems] = await Promise.all([
+    fetchNonConformingTransitLinks(supabase, trunkPorts),
+    findTransitPositionMismatches(supabase, devicePositionMap),
+    findTrunkCircuitsMissingDeviceMirror(supabase, { ports: trunkPorts, deviceCircuits: circuits }),
+  ]);
   // Bước 4e (HSKT-dot-1-brief.md) — luồng có ≥2 port ghi "Chuyển tiếp" khác
   // nhau (thuần, không query thêm — trunkPorts đã có sẵn transitText/circuit
   // cho từng port). Xem lib/transitLinks.ts findDivergentTransitGroups().
@@ -51,10 +59,6 @@ export default async function DataQualityPage() {
   // Vị trí thiết bị (device_position_map — không có FK thật nên rà riêng).
   const ownPositionDuplicates = findDeviceOwnPositionDuplicates(circuits);
   const libraryOwnPositionDuplicates = findLibraryOwnPositionDuplicates(devicePositionMap);
-  // Ô "Chuyển tiếp" ghi sai tọa độ ODF so với Vị trí thiết bị đã xác nhận
-  // (yêu cầu người dùng 2026-08-02, phát hiện từ ca thật ADN1.P2(2/1/2) — xem
-  // lib/transitPositionMismatches.ts).
-  const transitPositionMismatches = await findTransitPositionMismatches(supabase, devicePositionMap);
   // Luồng ở Hồ sơ đấu nối (circuits.device_position_own) lệch tọa độ ODF so
   // với thư viện Vị trí thiết bị (yêu cầu người dùng 2026-08-03, phát hiện
   // qua ca thật ADN1.ADX — xem lib/devicePositionMismatches.ts).

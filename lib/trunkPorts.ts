@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { splitOdfDeviceStructure } from "@/lib/parsers/transit-text";
 
 // Dữ liệu 1 port trung kế đã chuẩn hóa — dùng chung cho trang Tìm kiếm nhanh
@@ -92,9 +93,8 @@ function firstOf<T>(v: T | T[] | null | undefined): T | null {
 // scripts/lib/supabaseAdmin.ts.
 async function fetchAllRawPorts(client: SupabaseClient, domainFilter?: "trunk" | "device"): Promise<RawRow[]> {
   const supabase = client;
-  const pageSize = 1000;
-  const all: RawRow[] = [];
-  for (let from = 0; ; from += pageSize) {
+  // 8 trang = vừa đủ số port hiện có (~7.600); chỉ trung kế thì ~2.000 port.
+  return fetchAllPages<RawRow>((from, to) => {
     let query = supabase
       .from("ports")
       .select(
@@ -104,16 +104,11 @@ async function fetchAllRawPorts(client: SupabaseClient, domainFilter?: "trunk" |
          transit_links!transit_links_source_port_id_fkey ( id, raw_text )`
       );
     if (domainFilter) query = query.eq("racks.domain", domainFilter);
-    const { data, error } = await query
+    return query
       .order("port_number", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as unknown as RawRow[];
-    all.push(...page);
-    if (page.length < pageSize) break;
-  }
-  return all;
+      .range(from, to);
+  }, domainFilter === "trunk" ? 3 : 8);
 }
 
 function toTrunkPortRow(row: RawRow): TrunkPortRow {
@@ -195,13 +190,41 @@ export interface TrunkPositionMatch {
 // mã DÀI NHẤT trước — bắt buộc vì rất nhiều mã rack là tiền tố ký tự của mã
 // khác (khảo sát thật: "ODF1/1" là tiền tố của "ODF1/10".."ODF1/14"), thử mã
 // ngắn trước sẽ khớp nhầm ngay dòng đầu tiên gặp.
+//
+// Bảng tra dựng sẵn cho hàm dưới (2026-12-26): trước đây MỖI LẦN gọi đều dò
+// lại cả ~7.600 port để gom mã rack rồi lọc port, trong khi 1 trang gọi hàm
+// này hàng nghìn lần — chiếm phần lớn thời gian tính toán của trang. WeakMap
+// gắn bảng tra theo CHÍNH mảng trunkPorts: tải lại dữ liệu = mảng mới = bảng
+// tra mới, nên không có chuyện dùng nhầm dữ liệu cũ, và tự giải phóng bộ nhớ.
+// Điều kiện: không sửa trực tiếp mảng trunkPorts sau khi tải (hiện không nơi
+// nào làm vậy).
+interface RackIndex {
+  rackCode: string;
+  normalizedCode: string;
+  ports: TrunkPortRow[];
+}
+const rackIndexCache = new WeakMap<TrunkPortRow[], RackIndex[]>();
+
+function getRackIndex(trunkPorts: TrunkPortRow[]): RackIndex[] {
+  const cached = rackIndexCache.get(trunkPorts);
+  if (cached) return cached;
+  const byCode = new Map<string, RackIndex>();
+  for (const p of trunkPorts) {
+    const entry = byCode.get(p.rackCode);
+    if (entry) entry.ports.push(p);
+    else byCode.set(p.rackCode, { rackCode: p.rackCode, normalizedCode: p.rackCode.replace(/\s+/g, "").toUpperCase(), ports: [p] });
+  }
+  // Sắp theo độ dài mã GỐC, giữ nguyên thứ tự gặp khi bằng nhau — y hệt cách cũ.
+  const index = [...byCode.values()].sort((a, b) => b.rackCode.length - a.rackCode.length);
+  rackIndexCache.set(trunkPorts, index);
+  return index;
+}
+
 export function matchTrunkPosition(text: string, trunkPorts: TrunkPortRow[]): TrunkPositionMatch {
   const normalized = text.replace(/\s+/g, "").toUpperCase();
   if (!normalized) return { matched: false };
 
-  const rackCodes = [...new Set(trunkPorts.map((p) => p.rackCode))].sort((a, b) => b.length - a.length);
-  for (const rackCode of rackCodes) {
-    const normalizedCode = rackCode.replace(/\s+/g, "").toUpperCase();
+  for (const { rackCode, normalizedCode, ports: portsInRack } of getRackIndex(trunkPorts)) {
     if (!normalized.startsWith(normalizedCode)) continue;
 
     const remainder = normalized.slice(normalizedCode.length);
@@ -217,7 +240,6 @@ export function matchTrunkPosition(text: string, trunkPorts: TrunkPortRow[]): Tr
     // đúng vì rack này chưa tồn tại thật, không nên đoán đại).
     if (/\d$/.test(normalizedCode) && /^\d/.test(remainder)) continue;
     const requestedPortNumbers = [...remainder.matchAll(/\d+/g)].map((m) => parseInt(m[0], 10));
-    const portsInRack = trunkPorts.filter((p) => p.rackCode === rackCode);
     const cableRouteName = portsInRack[0]?.cableRouteName ?? null;
     const rackDomain = portsInRack[0]?.rackDomain;
 

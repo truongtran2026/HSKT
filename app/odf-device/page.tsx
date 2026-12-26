@@ -25,10 +25,11 @@ interface RawRack {
 }
 
 async function getRacks(supabase: SupabaseClient): Promise<RackListItem[]> {
-  const { data, error } = await supabase
-    .from("racks")
-    .select("id, code, cable_route_name, odf_type, port_count")
-    .eq("domain", "device");
+  // Tải rack và port cùng lúc — port không phụ thuộc danh sách rack (2026-12-26).
+  const [{ data, error }, trunkPorts] = await Promise.all([
+    supabase.from("racks").select("id, code, cable_route_name, odf_type, port_count").eq("domain", "device"),
+    fetchAllOdfPorts(supabase),
+  ]);
   if (error) throw error;
   const racks = (data ?? []) as RawRack[];
 
@@ -36,7 +37,6 @@ async function getRacks(supabase: SupabaseClient): Promise<RackListItem[]> {
   // dùng 2026-07-28: số liệu cũ đọc ports.status luôn hiện sai "0/48" vì luồng
   // thiết bị không hề đụng tới bảng ports thật — xem lib/deviceRackPorts.ts +
   // architecture.md).
-  const trunkPorts = await fetchAllOdfPorts(supabase);
   const counts = await fetchDeviceRackPortStatusCounts(
     supabase,
     racks.map((r) => ({ id: r.id, code: r.code, portCount: r.port_count })),

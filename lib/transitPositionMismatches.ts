@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { splitOdfDeviceStructure } from "@/lib/parsers/transit-text";
 import { looseDeviceNameSegments, normalizeDevicePositionKey } from "@/lib/deviceNotes";
 import type { DevicePositionMapRow } from "@/lib/devicePositionMap";
@@ -78,18 +79,25 @@ function extractNumbers(text: string): number[] {
 // lib/devices.ts / lib/trunkPorts.ts (không lặp lại toàn bộ đoạn ở đây).
 export async function findTransitPositionMismatches(client: SupabaseClient, devicePositionMap: DevicePositionMapRow[]): Promise<TransitPositionMismatch[]> {
   const supabase = client;
-  const pageSize = 1000;
-  const all: RawRow[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
+  const all = await fetchAllPages<RawRow>((from, to) =>
+    supabase
       .from("transit_links")
       .select("id, raw_text, ports:ports!transit_links_source_port_id_fkey(id, port_number, rack_id, racks(code, domain))")
       .order("id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as unknown as RawRow[];
-    all.push(...page);
-    if (page.length < pageSize) break;
+      .range(from, to),
+    2
+  );
+
+  // Gom sẵn thư viện theo "tên thiết bị + Trib" đã chuẩn hóa (2026-12-26) —
+  // trước đây mỗi dòng Chuyển tiếp lại chuẩn hóa và dò hết ~2.000 dòng thư viện.
+  const keyOf = (name: string, trib: string) => JSON.stringify([looseDeviceNameSegments(name).join(" "), normalizeDevicePositionKey(trib)]);
+  const libraryByKey = new Map<string, DevicePositionMapRow[]>();
+  for (const p of devicePositionMap) {
+    if (!p.devicePosition || !p.odfPosition) continue;
+    const key = keyOf(p.deviceName, p.devicePosition);
+    const list = libraryByKey.get(key);
+    if (list) list.push(p);
+    else libraryByKey.set(key, [p]);
   }
 
   const result: TransitPositionMismatch[] = [];
@@ -104,15 +112,7 @@ export async function findTransitPositionMismatches(client: SupabaseClient, devi
     const split = splitOdfDeviceStructure(raw);
     if (!split.matched || !split.odfPart || !split.deviceName || !split.port) continue;
 
-    const typedKey = looseDeviceNameSegments(split.deviceName).join(" ");
-    const tribKey = normalizeDevicePositionKey(split.port);
-    const candidates = devicePositionMap.filter(
-      (p) =>
-        p.devicePosition &&
-        p.odfPosition &&
-        looseDeviceNameSegments(p.deviceName).join(" ") === typedKey &&
-        normalizeDevicePositionKey(p.devicePosition) === tribKey
-    );
+    const candidates = libraryByKey.get(keyOf(split.deviceName, split.port)) ?? [];
     if (candidates.length === 0) continue;
 
     const odfNumbers = extractNumbers(split.odfPart);

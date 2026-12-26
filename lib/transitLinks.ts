@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { splitOdfDeviceStructure } from "@/lib/parsers/transit-text";
 import { matchTrunkPosition, formatCanonicalOdfPosition, matchBareTrunkLink, type TrunkPortRow } from "@/lib/trunkPorts";
 
@@ -129,10 +130,8 @@ export async function fetchNonConformingTransitLinks(
   rackId?: string
 ): Promise<NonConformingTransitLink[]> {
   const supabase = client;
-  const pageSize = 1000;
-  const all: RawRow[] = [];
-
-  for (let from = 0; ; from += pageSize) {
+  // Lọc theo 1 rack thì chỉ vài chục dòng, 1 trang là đủ.
+  const all = await fetchAllPages<RawRow>((from, to) => {
     // transit_links có 2 FK khác nhau tới ports (source_port_id VÀ
     // target_port_id) — phải chỉ đích danh tên ràng buộc
     // "transit_links_source_port_id_fkey" thì PostgREST mới hết mơ hồ, nếu
@@ -153,12 +152,8 @@ export async function fetchNonConformingTransitLinks(
       )
       .order("id", { ascending: true });
     if (rackId) query = query.eq("ports.rack_id", rackId);
-    const { data, error } = await query.range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as unknown as RawRow[];
-    all.push(...page);
-    if (page.length < pageSize) break;
-  }
+    return query.range(from, to);
+  }, rackId ? 1 : 2);
 
   const result: NonConformingTransitLink[] = [];
   for (const row of all) {

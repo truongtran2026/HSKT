@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 
 // Gợi ý "vừa chọn vừa gõ tay" cho form nhập/sửa luồng ODF trung kế — lấy từ
 // chính dữ liệu đã có (không phải danh sách cứng), để luôn khớp thực tế và
@@ -19,20 +20,18 @@ async function fetchDistinctNonNull(
 ): Promise<string[]> {
   const supabase = client;
   const values = new Set<string>();
-  const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
+  const rows = await fetchAllPages<Record<string, string | null>>((from, to) =>
+    supabase
       .from(table)
       .select(column)
       .not(column, "is", null)
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const rows = (data ?? []) as unknown as Record<string, string | null>[];
-    for (const row of rows) {
-      const v = row[column];
-      if (v && v.trim()) values.add(v.trim());
-    }
-    if (rows.length < pageSize) break;
+      // Trước đây thiếu order: các trang có thể trùng/sót dòng.
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
+  for (const row of rows) {
+    const v = row[column];
+    if (v && v.trim()) values.add(v.trim());
   }
   return [...values];
 }

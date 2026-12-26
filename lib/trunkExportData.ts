@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 
 // Dữ liệu xuất Excel "ODF trung kế" (yêu cầu người dùng 2026-08-07) — RIÊNG
 // khỏi TrunkPortRow (lib/trunkPorts.ts, dùng chung rất nhiều nơi) vì export
@@ -54,10 +55,9 @@ function firstOf<T>(v: T | T[] | null | undefined): T | null {
 }
 
 export async function fetchTrunkExportRows(client: SupabaseClient): Promise<TrunkExportRow[]> {
-  const pageSize = 1000;
   const rows: TrunkExportRow[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await client
+  const ports = await fetchAllPages<RawPort>((from, to) =>
+    client
       .from("ports")
       .select(
         `port_number, fiber_number,
@@ -67,31 +67,28 @@ export async function fetchTrunkExportRows(client: SupabaseClient): Promise<Trun
       )
       .eq("racks.domain", "trunk")
       .order("id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as unknown as RawPort[];
-    for (const p of page) {
-      const rack = firstOf(p.racks);
-      if (!rack) continue;
-      const link = firstOf(p.port_circuit_links);
-      const circuit = link ? firstOf(link.circuits) : null;
-      const transit = firstOf(p.transit_links);
-      rows.push({
-        rackId: rack.id,
-        rackCode: rack.code,
-        rackCableRouteName: rack.cable_route_name,
-        portNumber: p.port_number,
-        fiberNumber: p.fiber_number,
-        circuitName: circuit?.name ?? null,
-        interfaceType: circuit?.interface_type ?? null,
-        transitText: transit?.raw_text ?? null,
-        counterpartText: circuit?.counterpart_text ?? null,
-        responsePlanText: circuit?.response_plan_text ?? null,
-        executionStationText: circuit?.execution_station_text ?? null,
-        notes: circuit?.notes ?? null,
-      });
-    }
-    if (page.length < pageSize) break;
+      .range(from, to)
+  );
+  for (const p of ports) {
+    const rack = firstOf(p.racks);
+    if (!rack) continue;
+    const link = firstOf(p.port_circuit_links);
+    const circuit = link ? firstOf(link.circuits) : null;
+    const transit = firstOf(p.transit_links);
+    rows.push({
+      rackId: rack.id,
+      rackCode: rack.code,
+      rackCableRouteName: rack.cable_route_name,
+      portNumber: p.port_number,
+      fiberNumber: p.fiber_number,
+      circuitName: circuit?.name ?? null,
+      interfaceType: circuit?.interface_type ?? null,
+      transitText: transit?.raw_text ?? null,
+      counterpartText: circuit?.counterpart_text ?? null,
+      responsePlanText: circuit?.response_plan_text ?? null,
+      executionStationText: circuit?.execution_station_text ?? null,
+      notes: circuit?.notes ?? null,
+    });
   }
   // Phân trang theo "id" (con trỏ ổn định, xem lib/trunkPorts.ts) không theo
   // đúng thứ tự rack/port — sắp lại ở đây 1 lần sau khi tải đủ, cho file xuất

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchAllTrunkPorts } from "@/lib/trunkPorts";
-import { fetchDeviceCircuits } from "@/lib/deviceCircuits";
+import { fetchAllTrunkPorts, type TrunkPortRow } from "@/lib/trunkPorts";
+import { fetchDeviceCircuits, type DeviceCircuitRow } from "@/lib/deviceCircuits";
 
 // Phát hiện 2026-07-31 (người dùng đặt câu hỏi giả định, rồi yêu cầu xây
 // luôn): CHIỀU NGƯỢC của mục 38/39 — 1 luồng bên "Hồ sơ ODF Trung kế" đã có
@@ -38,8 +38,15 @@ export interface TrunkCircuitMissingDeviceMirror {
 }
 
 // Đợt 3 (2026-08-06): tham số `client` bắt buộc — xem lib/devices.ts.
-export async function findTrunkCircuitsMissingDeviceMirror(client: SupabaseClient): Promise<TrunkCircuitMissingDeviceMirror[]> {
-  const [trunkPorts, deviceCircuits] = await Promise.all([fetchAllTrunkPorts(client), fetchDeviceCircuits(client)]);
+// `preloaded` TÙY CHỌN (2026-12-26): trang đã tải sẵn port + luồng thì truyền
+// vào để khỏi tải lại lần 2 (tự lọc lại đúng rack trung kế bên dưới).
+export async function findTrunkCircuitsMissingDeviceMirror(
+  client: SupabaseClient,
+  preloaded?: { ports: TrunkPortRow[]; deviceCircuits: DeviceCircuitRow[] }
+): Promise<TrunkCircuitMissingDeviceMirror[]> {
+  const [trunkPorts, deviceCircuits] = preloaded
+    ? [preloaded.ports.filter((p) => p.rackDomain === "trunk"), preloaded.deviceCircuits]
+    : await Promise.all([fetchAllTrunkPorts(client), fetchDeviceCircuits(client)]);
   const deviceCircuitNames = new Set(deviceCircuits.map((c) => c.name));
 
   const byCircuit = new Map<string, { name: string; rackId: string; rackCode: string; firstPortId: string; portNumbers: number[] }>();

@@ -4,14 +4,14 @@ import type { Metadata } from "next";
 import { fetchDeviceCircuits, type DeviceCircuitRow } from "@/lib/deviceCircuits";
 import { fetchDevices, type DeviceRow } from "@/lib/devices";
 import { fetchDevicePositionMap, type DevicePositionMapRow } from "@/lib/devicePositionMap";
-import { fetchAllOdfPorts } from "@/lib/trunkPorts";
+import { fetchAllOdfPorts, type TrunkPortRow } from "@/lib/trunkPorts";
+import { startEarly } from "@/lib/fetchAllPages";
 import { fetchDeviceAliases, type DeviceAliasRow } from "@/lib/deviceAliases";
 import { findUnlinkedMirrorPairs, findUnlinkedDeviceDevicePairs } from "@/lib/unlinkedMirrorPairs";
 import { computeMirrorLinkStatuses } from "@/lib/mirrorLinkStatus";
 import { findAllDeviceTrunkPairs } from "@/lib/circuitPairSync";
 import DeviceCircuitList from "@/components/odf-device/DeviceCircuitList";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 // Xem giải thích ở app/odf-trunk/page.tsx — bắt buộc để không bị cache dữ
 // liệu cũ.
@@ -29,13 +29,13 @@ export const metadata: Metadata = { title: "Hồ sơ đấu nối" };
 // DeviceCircuitList (circuits/devices/devicePositionMap/deviceAliases) không
 // cần chờ chúng.
 async function DeviceCircuitSection({
-  supabase,
+  trunkPortsPromise,
   circuits,
   devices,
   devicePositionMap,
   deviceAliases,
 }: {
-  supabase: SupabaseClient;
+  trunkPortsPromise: Promise<TrunkPortRow[]>;
   circuits: DeviceCircuitRow[];
   devices: DeviceRow[];
   devicePositionMap: DevicePositionMapRow[];
@@ -44,7 +44,7 @@ async function DeviceCircuitSection({
   // fetchAllOdfPorts (không phải fetchAllTrunkPorts) — cần CẢ rack trung kế
   // lẫn ODF/DDF nội bộ (domain='device') để "Vị trí ODF (tiếp theo)" nhận
   // diện/chuẩn hóa được cả 2 loại (yêu cầu người dùng 2026-07-27).
-  const trunkPorts = await fetchAllOdfPorts(supabase);
+  const trunkPorts = await trunkPortsPromise;
   // Huy hiệu "Đã liên kết"/"Chưa liên kết" trên từng dòng (yêu cầu người dùng
   // 2026-08-02) — tái dùng ĐÚNG 2 hàm rà soát đã có ở /data-quality (mục
   // 44/45), không viết thuật toán khác ở đây. Rẻ: không thêm round-trip
@@ -87,6 +87,9 @@ function DeviceCircuitSectionSkeleton() {
 // luồng, chỉ đổi tên cho rõ nghĩa hơn.
 export default async function SuaLuongThietBiPage() {
   const supabase = await createSupabaseServerClient();
+  // Gọi tải port NGAY (chưa chờ) để chạy cùng lúc với 4 lời gọi dưới, thay vì
+  // đợi 4 lời gọi đó xong mới bắt đầu tải phần nặng nhất (2026-12-26).
+  const trunkPortsPromise = startEarly(fetchAllOdfPorts(supabase));
   // 4 fetch nhẹ, độc lập với trunkPorts — đủ để hiện bảng + số đếm ngay.
   const [circuits, devices, devicePositionMap, deviceAliases] = await Promise.all([
     fetchDeviceCircuits(supabase),
@@ -106,7 +109,7 @@ export default async function SuaLuongThietBiPage() {
       <div className="mt-6">
         <Suspense fallback={<DeviceCircuitSectionSkeleton />}>
           <DeviceCircuitSection
-            supabase={supabase}
+            trunkPortsPromise={trunkPortsPromise}
             circuits={circuits}
             devices={devices}
             devicePositionMap={devicePositionMap}

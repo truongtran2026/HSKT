@@ -24,14 +24,21 @@ export function findDeviceCircuitLibraryMismatches(
   circuits: DeviceCircuitRow[],
   devicePositionMap: DevicePositionMapRow[]
 ): DeviceCircuitLibraryMismatch[] {
+  // Gom sẵn thư viện theo "thiết bị + Trib" đã chuẩn hóa (2026-12-26) — trước
+  // đây mỗi luồng lại chuẩn hóa và dò hết ~2.000 dòng thư viện, mất ~1,7 giây.
+  const keyOf = (name: string, trib: string) => JSON.stringify([normalizeDeviceNameKey(name), normalizeDevicePositionKey(trib)]);
+  const libraryByKey = new Map<string, DevicePositionMapRow[]>();
+  for (const m of devicePositionMap) {
+    const key = keyOf(m.deviceName, m.devicePosition ?? "");
+    const list = libraryByKey.get(key);
+    if (list) list.push(m);
+    else libraryByKey.set(key, [m]);
+  }
+
   const result: DeviceCircuitLibraryMismatch[] = [];
   for (const c of circuits) {
     if (!c.deviceName || !c.tribText || !c.devicePositionOwn) continue;
-    const nameKey = normalizeDeviceNameKey(c.deviceName);
-    const tribKey = normalizeDevicePositionKey(c.tribText);
-    const candidates = devicePositionMap.filter(
-      (m) => normalizeDeviceNameKey(m.deviceName) === nameKey && normalizeDevicePositionKey(m.devicePosition ?? "") === tribKey
-    );
+    const candidates = libraryByKey.get(keyOf(c.deviceName, c.tribText)) ?? [];
     if (candidates.length === 0) continue; // Chưa có trong thư viện — không phải mismatch, lần lưu sau tự thêm.
     const distinctOdf = new Set(candidates.map((m) => normalizeDevicePositionKey(m.odfPosition ?? "")));
     if (distinctOdf.size > 1) continue; // Dữ liệu cũ còn >1 dòng trùng Trib (trước khi có validate) — mơ hồ, không đoán.

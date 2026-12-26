@@ -209,8 +209,7 @@ export async function autoCreateTrunkMirrorForCircuit(
   | { status: "error"; message: string }
 > {
   const supabase = client;
-  const trunkPorts = await fetchAllOdfPorts(client);
-  const circuits = await fetchDeviceCircuits(client);
+  const [trunkPorts, circuits] = await Promise.all([fetchAllOdfPorts(client), fetchDeviceCircuits(client)]);
   const sourceCircuit = circuits.find((c) => c.id === sourceCircuitId);
   if (!sourceCircuit) return { status: "no-gap" };
 
@@ -451,8 +450,7 @@ function circuitInScope(c: Pick<DeviceCircuitRow, "deviceName" | "devicePosition
 // tự vào từng luồng xử lý qua nút "Gỡ liên kết"/"Kiểm tra đồng bộ".
 export async function syncAllTrunkMirrorGaps(client: SupabaseClient, scope?: MirrorScanScope): Promise<MirrorGapScanSummary> {
   const supabase = client;
-  const trunkPorts = await fetchAllOdfPorts(client);
-  const circuits = await fetchDeviceCircuits(client);
+  const [trunkPorts, circuits] = await Promise.all([fetchAllOdfPorts(client), fetchDeviceCircuits(client)]);
   const rackIdByCode = new Map<string, string>();
   for (const p of trunkPorts) rackIdByCode.set(p.rackCode, p.rackId);
 

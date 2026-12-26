@@ -6347,3 +6347,32 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   `ADN1.P2` luồng Trib `13/3/2` @ ODF 9/18 (25,26) nhưng thư viện ghi Trib
   `16/1/1` (2 dòng trùng) ở đúng ODF đó.
 - `npx tsc --noEmit` + `npm run build` sạch; dry-run dữ liệu thật đúng.
+
+## 120. Web chậm: tải song song + bỏ dò lặp; nâng Next.js 15 / React 19 (2026-12-26)
+
+- **Báo cáo người dùng**: web HSKT quá chậm. Đo bằng dữ liệu thật thấy 3
+  nguyên nhân, KHÔNG phải do Supabase hay do giao diện:
+  1. Bảng > 1000 dòng tải từng trang nối đuôi (7.632 port = 8 lượt hỏi).
+  2. `matchTrunkPosition` mỗi lần gọi dò lại cả ~7.600 port;
+     `findDeviceCircuitLibraryMismatches`/`findTransitPositionMismatches` mỗi
+     dòng dò lại cả ~2.000 dòng thư viện (1,5-1,7 giây mỗi hàm).
+  3. Trang chờ nhóm dữ liệu này xong mới bắt đầu tải nhóm kia.
+- **Sửa**:
+  - `lib/fetchAllPages.ts` (mới, có test `lib/fetchAllPages.test.ts`): hàm dùng
+    chung DUY NHẤT để đọc hết 1 bảng, tải các trang song song. Vòng lặp đọc ở
+    `trunkPorts`, `deviceCircuits`, `devicePositionMap`, `deviceRackPorts`,
+    `circuitOptions`, `transitLinks`, `transitPositionMismatches`,
+    `trunkExportData` đã chuyển sang đây. **Code mới cần đọc bảng > 1000 dòng
+    thì gọi hàm này**, truy vấn phải `.order()` ổn định (có `id`).
+  - Bảng tra dựng sẵn: `getRackIndex` (WeakMap theo mảng `trunkPorts` — không
+    sửa trực tiếp mảng này sau khi tải) và Map theo "thiết bị + Trib".
+  - Khởi động các lời gọi cùng lúc ở `/odf-trunk/[rackId]`, `/odf-device`,
+    `/odf-device/sua-luong`, `/data-quality` (`startEarly`).
+  - `circuitOptions` trước đây phân trang mà thiếu `.order()` — đã thêm.
+- **Nâng cấp**: Next.js 14 -> 15.5, React 18 -> 19 (Next 14 không còn bản vá
+  bảo mật). `params` của trang là Promise nên phải `await`. `overrides`
+  `react-is` 19 trong `package.json` là để Recharts 2 chạy đúng với React 19.
+- **Không đổi**: schema, RLS, cách tính, nội dung hiển thị, cách đăng nhập.
+- **Kiểm chứng**: `tsc` + `build` sạch; 10 trang mở bằng dữ liệu thật (chỉ đọc)
+  hiện chữ giống hệt bản cũ; kết quả các hàm rà soát trùng khớp cả khi cố ý làm
+  sai dữ liệu trong bộ nhớ. CHƯA bấm thử thêm/sửa/xóa luồng trên UI.

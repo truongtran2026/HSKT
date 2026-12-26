@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { normalizeDeviceNameKey, normalizeDevicePositionKey, looksLikeRealPositionText } from "@/lib/deviceNotes";
 import { splitOdfDeviceStructure, combinePositionNext } from "@/lib/parsers/transit-text";
 
@@ -23,20 +24,14 @@ interface RawRow {
 // lib/devices.ts / lib/trunkPorts.ts (không lặp lại toàn bộ đoạn ở đây).
 export async function fetchDevicePositionMap(client: SupabaseClient): Promise<DevicePositionMapRow[]> {
   const supabase = client;
-  const pageSize = 1000;
-  const all: RawRow[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
+  const all = await fetchAllPages<RawRow>((from, to) =>
+    supabase
       .from("device_position_map")
       .select("id, device_name, device_position, odf_position")
       .order("device_name", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as unknown as RawRow[];
-    all.push(...page);
-    if (page.length < pageSize) break;
-  }
+      .range(from, to)
+  );
   return all.map((r) => ({
     id: r.id,
     deviceName: r.device_name,

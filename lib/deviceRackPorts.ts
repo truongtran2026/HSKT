@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { matchTrunkPosition, type TrunkPortRow } from "@/lib/trunkPorts";
 import { splitOdfDeviceStructure } from "@/lib/parsers/transit-text";
 import { isStandbyCircuitName } from "@/lib/text";
@@ -72,19 +73,13 @@ async function fetchAllDeviceRackPortRefs(client: SupabaseClient, trunkPorts: Tr
   // về, không theo thứ tự updated_at) bị BỎ SÓT hoàn toàn khỏi map này -> port
   // đúng ra có luồng lại hiện trống. Phân trang giống các hàm khác trong file
   // này (fetchDevicePositionMap...) để lấy ĐỦ toàn bộ.
-  const pageSize = 1000;
-  const circuits: RawCircuit[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
+  const circuits = await fetchAllPages<RawCircuit>((from, to) =>
+    supabase
       .from("circuits")
       .select("id, name, device_position_own, device_position_next")
       .order("id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as RawCircuit[];
-    circuits.push(...page);
-    if (page.length < pageSize) break;
-  }
+      .range(from, to)
+  );
 
   const map = new Map<string, DeviceRackPortRefs>();
 

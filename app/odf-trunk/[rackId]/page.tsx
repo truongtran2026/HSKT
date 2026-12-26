@@ -6,10 +6,11 @@ import { fetchCircuitOptions, type CircuitOptions } from "@/lib/circuitOptions";
 import { fetchDevices, type DeviceRow } from "@/lib/devices";
 import { fetchDeviceAliases, type DeviceAliasRow } from "@/lib/deviceAliases";
 import { fetchDevicePositionMap, type DevicePositionMapRow } from "@/lib/devicePositionMap";
-import { fetchAllOdfPorts } from "@/lib/trunkPorts";
+import { fetchAllOdfPorts, type TrunkPortRow } from "@/lib/trunkPorts";
+import { startEarly } from "@/lib/fetchAllPages";
 import { fetchDeviceRackPortRefs } from "@/lib/deviceRackPorts";
 import { fetchNonConformingTransitLinks } from "@/lib/transitLinks";
-import { fetchDeviceCircuits } from "@/lib/deviceCircuits";
+import { fetchDeviceCircuits, type DeviceCircuitRow } from "@/lib/deviceCircuits";
 import { findUnlinkedMirrorPairs, findUnlinkedDeviceDevicePairs } from "@/lib/unlinkedMirrorPairs";
 import { computeMirrorLinkStatuses } from "@/lib/mirrorLinkStatus";
 import { findAllDeviceTrunkPairs } from "@/lib/circuitPairSync";
@@ -111,23 +112,25 @@ function normalizePort(raw: RawPort): PortView {
 }
 
 async function getRackAndPorts(supabase: SupabaseClient, rackId: string) {
-  const { data: rack, error: rackErr } = await supabase
-    .from("racks")
-    .select("id, code, cable_route_name, odf_type, port_count, station_id, domain")
-    .eq("id", rackId)
-    .maybeSingle();
-  if (rackErr) throw rackErr;
-  if (!rack) return null;
-
-  const { data: rawPorts, error: portsErr } = await supabase
-    .from("ports")
-    .select(
-      `id, port_number, fiber_number, status,
+  // Cả 2 đều chỉ cần rackId nên hỏi cùng lúc (2026-12-26).
+  const [{ data: rack, error: rackErr }, { data: rawPorts, error: portsErr }] = await Promise.all([
+    supabase
+      .from("racks")
+      .select("id, code, cable_route_name, odf_type, port_count, station_id, domain")
+      .eq("id", rackId)
+      .maybeSingle(),
+    supabase
+      .from("ports")
+      .select(
+        `id, port_number, fiber_number, status,
        port_circuit_links ( link_role, circuits ( id, name, interface_type, counterpart_text, response_plan_text, execution_station_text, notes, circuit_role, mirror_of_id ) ),
        transit_links!transit_links_source_port_id_fkey ( id, raw_text )`
-    )
-    .eq("rack_id", rackId)
-    .order("port_number", { ascending: true });
+      )
+      .eq("rack_id", rackId)
+      .order("port_number", { ascending: true }),
+  ]);
+  if (rackErr) throw rackErr;
+  if (!rack) return null;
   if (portsErr) throw portsErr;
 
   const ports = ((rawPorts ?? []) as unknown as RawPort[]).map(normalizePort);
@@ -146,23 +149,22 @@ async function RackDetailBody({
   supabase,
   rack,
   ports,
-  options,
-  devices,
-  deviceAliases,
-  devicePositionMap,
+  lookupsPromise,
+  stationDataPromise,
 }: {
   supabase: SupabaseClient;
   rack: RackInfo;
   ports: PortView[];
-  options: CircuitOptions;
-  devices: DeviceRow[];
-  deviceAliases: DeviceAliasRow[];
-  devicePositionMap: DevicePositionMapRow[];
+  lookupsPromise: Promise<[CircuitOptions, DeviceRow[], DeviceAliasRow[], DevicePositionMapRow[]]>;
+  stationDataPromise: Promise<[TrunkPortRow[], DeviceCircuitRow[]]>;
 }) {
   // fetchAllOdfPorts (không phải fetchAllTrunkPorts) — "Chuyển tiếp" có thể
   // trỏ tới rack trung kế HOẶC ODF/DDF nội bộ (domain='device'), cần cả 2 để
   // nhận diện/chuẩn hóa đúng (yêu cầu người dùng 2026-07-27).
-  const [trunkPorts, deviceCircuits] = await Promise.all([fetchAllOdfPorts(supabase), fetchDeviceCircuits(supabase)]);
+  const [[options, devices, deviceAliases, devicePositionMap], [trunkPorts, deviceCircuits]] = await Promise.all([
+    lookupsPromise,
+    stationDataPromise,
+  ]);
   // Huy hiệu "Đã liên kết"/"Chưa liên kết" trên từng dòng port (yêu cầu người
   // dùng 2026-08-02) — tái dùng ĐÚNG 2 hàm rà soát đã có ở /data-quality (mục
   // 44/45), không viết thuật toán khác ở đây.
@@ -224,17 +226,16 @@ export default async function RackDetailPage(props: { params: Promise<{ rackId: 
   // Từ Next.js 15, params là Promise nên phải await trước khi đọc.
   const params = await props.params;
   const supabase = await createSupabaseServerClient();
+  // Khởi động HẾT các lời gọi cùng lúc (2026-12-26) — trước đây là 3 chặng nối
+  // đuôi (rack → 4 lời gọi nhẹ → port + luồng cả trạm). Đầu trang chỉ cần
+  // getRackAndPorts nên hiện ngay; bảng port bên dưới chờ 2 nhóm còn lại.
+  const lookupsPromise = startEarly(
+    Promise.all([fetchCircuitOptions(supabase), fetchDevices(supabase), fetchDeviceAliases(supabase), fetchDevicePositionMap(supabase)])
+  );
+  const stationDataPromise = startEarly(Promise.all([fetchAllOdfPorts(supabase), fetchDeviceCircuits(supabase)]));
   const data = await getRackAndPorts(supabase, params.rackId);
   if (!data) notFound();
   const { rack, ports } = data;
-  // 4 lời gọi nhẹ (không cần fetchAllOdfPorts/fetchDeviceCircuits toàn trạm)
-  // — đủ để RackHeader/RackAdminPanel hiện ngay, không đợi phần nặng bên dưới.
-  const [options, devices, deviceAliases, devicePositionMap] = await Promise.all([
-    fetchCircuitOptions(supabase),
-    fetchDevices(supabase),
-    fetchDeviceAliases(supabase),
-    fetchDevicePositionMap(supabase),
-  ]);
   // Rack ODF/DDF nội bộ (domain='device') dùng lại NGUYÊN trang này (đúng
   // yêu cầu "dùng lại đúng bảng/nút bấm đã có" — RackHeader/RackAdminPanel
   // không đổi gì) — chỉ khác link "quay lại" (nay trỏ về "/odf-device", nơi
@@ -286,10 +287,8 @@ export default async function RackDetailPage(props: { params: Promise<{ rackId: 
             supabase={supabase}
             rack={rack}
             ports={ports}
-            options={options}
-            devices={devices}
-            deviceAliases={deviceAliases}
-            devicePositionMap={devicePositionMap}
+            lookupsPromise={lookupsPromise}
+            stationDataPromise={stationDataPromise}
           />
         </Suspense>
       </div>

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { extractDeviceNameFromNotes, looksLikeRealPositionText, normalizeDevicePositionKey } from "@/lib/deviceNotes";
 
 // Luồng thuộc ODF/DDF thiết bị (file M3.TD-1_2) — lần import đầu CHỈ tạo
@@ -44,23 +45,16 @@ interface RawRow {
 // lib/devices.ts / lib/trunkPorts.ts (không lặp lại toàn bộ đoạn ở đây).
 async function fetchAllCircuits(client: SupabaseClient): Promise<RawRow[]> {
   const supabase = client;
-  const pageSize = 1000;
-  const all: RawRow[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
+  return fetchAllPages<RawRow>((from, to) =>
+    supabase
       .from("circuits")
       .select(
         "id, name, interface_type, trib_text, counterpart_text, notes, device_id, device_position_own, device_position_next, updated_at, mirror_of_id, devices(name), port_circuit_links(id)"
       )
       .order("name", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as unknown as RawRow[];
-    all.push(...page);
-    if (page.length < pageSize) break;
-  }
-  return all;
+      .range(from, to)
+  );
 }
 
 export async function fetchDeviceCircuits(client: SupabaseClient): Promise<DeviceCircuitRow[]> {

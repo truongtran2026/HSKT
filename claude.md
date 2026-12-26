@@ -15,7 +15,7 @@ Người dùng là kỹ sư Điện tử Viễn thông (ETE), không phải lậ
 - Lưu ý: `node_modules/` và `.next/` cũng đang nằm trong thư mục OneDrive-sync (không đưa lên Git) — nếu thấy OneDrive đồng bộ chậm/nặng do 2 thư mục này (hàng chục nghìn file nhỏ), có thể loại trừ khỏi đồng bộ OneDrive và chạy `npm install` riêng ở mỗi máy thay vì đồng bộ qua cloud.
 
 ## Stack bắt buộc
-- Next.js 14+ (App Router), TypeScript, TailwindCSS.
+- Next.js 15 (React 19) (App Router), TypeScript, TailwindCSS.
 - Supabase (Postgres) qua `@supabase/supabase-js`. KHÔNG viết backend Express/FastAPI riêng — Supabase client gọi thẳng từ Next.js Server Components/Route Handlers.
 - Charts: Recharts.
 - Import Excel: SheetJS (xlsx).

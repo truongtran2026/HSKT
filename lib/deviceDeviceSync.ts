@@ -229,8 +229,7 @@ export async function autoCreateMirrorForCircuit(
   | { status: "error"; message: string }
 > {
   const supabase = client;
-  const circuits = await fetchDeviceCircuits(client);
-  const devices = await fetchDevices(client);
+  const [circuits, devices] = await Promise.all([fetchDeviceCircuits(client), fetchDevices(client)]);
   const sourceCircuit = circuits.find((c) => c.id === sourceCircuitId);
   if (!sourceCircuit) return { status: "no-gap" };
 
@@ -344,8 +343,7 @@ export async function replaceMismatchedDeviceMirror(
 // đơn giản hơn hẳn — không viết lại thuật toán, chỉ thêm vòng lặp ghi.
 export async function syncAllDeviceMirrorGaps(client: SupabaseClient, scope?: MirrorScanScope): Promise<MirrorGapScanSummary> {
   const supabase = client;
-  const circuits = await fetchDeviceCircuits(client);
-  const devices = await fetchDevices(client);
+  const [circuits, devices] = await Promise.all([fetchDeviceCircuits(client), fetchDevices(client)]);
   // findMissingDeviceMirrors() phải chạy trên TOÀN BỘ dữ liệu (không lọc
   // scope ở INPUT) — nó cần thấy hết mọi luồng của thiết bị ĐÍCH để biết
   // đúng Trib nào đã có, lọc scope SỚM sẽ làm sai kết quả đối chiếu đó. Chỉ
