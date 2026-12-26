@@ -1,5 +1,5 @@
 // Xóa ĐỐI XỨNG cặp luồng thiết bị-thiết bị đã liên kết (yêu cầu người dùng
-// 2026-12-26, docs/so-do-lien-ket.html mục L2). Cặp thiết bị-thiết bị nối qua
+// 2026-12-26, public/so-do-lien-ket.html mục L2). Cặp thiết bị-thiết bị nối qua
 // `mirror_of_id` của luồng B trỏ về luồng gốc A:
 //   - xóa A -> B tự xóa theo ở tầng CSDL (FK `on delete cascade`) — đã đúng;
 //   - xóa B -> A KHÔNG bị xóa (cascade chỉ đi 1 chiều), người dùng phải tự

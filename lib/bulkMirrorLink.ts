@@ -6,7 +6,7 @@ import { fetchAllPages } from "@/lib/fetchAllPages";
 // dùng 2026-12-26: "có nhiều đề xuất rõ ràng là khớp với nhau mà chả thấy liên
 // kết gì cả, vẫn ở hàng đợi nhưng khi xóa 1 luồng thì rõ ràng phải làm nhân
 // công ở luồng đầu kia" — đồng ý đổi lại quyết định "không liên kết hàng loạt"
-// ở architecture.md mục 44/45, xem docs/so-do-lien-ket.html mục L1).
+// ở architecture.md mục 44/45, xem public/so-do-lien-ket.html mục L1).
 //
 // Liên kết = đặt `mirror_of_id` của luồng "mirror" trỏ về luồng "gốc". CSDL có
 // ràng buộc `uq_circuits_mirror_of` (migration 20260804000003): mỗi luồng gốc

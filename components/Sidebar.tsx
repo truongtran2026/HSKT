@@ -45,6 +45,7 @@ const menuGroups = [
     label: "Quản trị",
     items: [
       { href: "/data-quality", label: "Chất lượng dữ liệu" },
+      { href: "/so-do-lien-ket", label: "Sơ đồ liên kết dữ liệu" },
       { href: "/devices", label: "Danh mục thiết bị" },
       { href: "/odf-device/vi-tri-thiet-bi", label: "Thư viện vị trí thiết bị" },
       { href: "/import-export", label: "Import/Export dữ liệu" },

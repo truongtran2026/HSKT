@@ -6591,3 +6591,16 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
 - **Kiểm chứng**: `verify.sh` ĐẠT; chạy `next start` ở máy, chụp màn hình
   bằng Chrome chạy ẩn ở khổ 1440px và 640px — đúng bố cục; `/` chưa đăng nhập
   vẫn 307 -> `/login`. Chưa thử đăng nhập thật trên bản mới (cần mật khẩu).
+
+## 127. Đưa "Sơ đồ liên kết dữ liệu" vào web (2026-12-26)
+
+- **Người dùng hỏi**: "trên website ko thấy phần liên kết dữ liệu à" — sơ đồ
+  ở mục 122 trước đây chỉ xem được trên claude.ai.
+- **Đã sửa**: chuyển file gốc `docs/so-do-lien-ket.html` -> **`public/so-do-lien-ket.html`**
+  (vẫn đúng 1 bản gốc; mọi trích dẫn "docs/so-do-lien-ket.html" ở mục 122–125
+  nay hiểu là file này). Trang mới `app/so-do-lien-ket/page.tsx` nhúng file đó
+  bằng iframe toàn khung; menu Sidebar "Quản trị" thêm "Sơ đồ liên kết dữ liệu".
+  File trong `public/` vẫn đi qua `proxy.ts` -> chỉ mở được khi đã đăng nhập
+  (đã thử: chưa đăng nhập thì `/so-do-lien-ket` và `/so-do-lien-ket.html` đều
+  307 -> `/login`).
+- `verify.sh` ĐẠT (tsc, 63 test, build).
