@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeDevicePositionKey } from "@/lib/deviceNotes";
 import { splitOdfDeviceStructure, combinePositionNext } from "@/lib/parsers/transit-text";
 import { resolveDeviceByExactOrAlias, type DeviceAliasRow } from "@/lib/deviceAliases";
+import { canonicalizeTransitText } from "@/lib/transitCanonical";
 import type { DeviceRow } from "@/lib/devices";
 import type { DeviceCircuitRow } from "@/lib/deviceCircuits";
 import type { TrunkPortRow } from "@/lib/trunkPorts";
@@ -83,16 +84,16 @@ export function planPrefixNormalization(input: {
 
   // 2. Chuyển tiếp — từng dòng transit_links (2 sợi Tx/Rx là 2 dòng, sửa
   // riêng từng dòng nên không phá ngoại lệ khuếch đại/DWDM ghi 2 giá trị).
+  // Từ 2026-12-26 chuẩn hóa CẢ dạng chữ (canonicalizeTransitText): tọa độ
+  // "ODF7/15/1,2" -> "ODF 7/15 (01,02)", thiếu dấu cách, ghi ngược thứ tự —
+  // kèm tên thiết bị đúng Danh mục như trước.
   const transit: TextFix[] = [];
   const seen = new Set<string>();
   for (const p of trunkPorts) {
     if (!p.transitText || !p.transitLinkId || seen.has(p.transitLinkId)) continue;
     seen.add(p.transitLinkId);
-    const sp = splitOdfDeviceStructure(p.transitText);
-    if (!sp.matched || !sp.deviceName || !sp.port) continue;
-    const d = resolve(sp.deviceName);
-    if (!d || sp.deviceName === d.name) continue;
-    transit.push({ id: p.transitLinkId, where: `${p.rackCode} port ${p.portNumber}`, from: p.transitText, to: `${sp.odfPart} - ${d.name} (${sp.port})` });
+    const to = canonicalizeTransitText(p.transitText, trunkPorts, (written) => resolve(written)?.name ?? null);
+    if (to) transit.push({ id: p.transitLinkId, where: `${p.rackCode} port ${p.portNumber}`, from: p.transitText, to });
   }
 
   // 3. Thư viện — gom theo (thiết bị thật, Trib) để xử lý trùng sau khi đổi tên.

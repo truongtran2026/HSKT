@@ -5,6 +5,7 @@ import { normalizeDevicePositionKey } from "@/lib/deviceNotes";
 import type { DeviceCircuitRow } from "@/lib/deviceCircuits";
 import { findUnlinkedMirrorPairs, type UnlinkedMirrorPair } from "@/lib/unlinkedMirrorPairs";
 import { writeTransitForPorts } from "@/lib/transitLinks";
+import { parseTransitLoose, tribCompareKey } from "@/lib/transitCanonical";
 
 // Kiểm tra ĐỒNG BỘ ĐẦY ĐỦ 1 cặp luồng thiết bị-trung kế (yêu cầu người dùng
 // 2026-08-02, sau khi chỉ ra ca ADN1.P2(2/1/2) mà cách rà trước đó — mục 44
@@ -126,15 +127,17 @@ export function hasPositionChanged(oldValue: string | null, newValue: string | n
 // So Trib CHUỖI đã chuẩn hóa (không quy đổi hệ ký hiệu, xem chú thích
 // `tribMatch` trên CircuitPairDetail) — dùng cho tự đồng bộ liên tục sau khi
 // đã liên kết (PortTable.tsx/DeviceCircuitList.tsx saveEdit()).
+// 2026-12-26: so theo tribCompareKey (lib/transitCanonical.ts) — "et-3/3/0" =
+// "3/3/0", "1-19-4" = "1/19/4" (cùng cổng, chỉ khác cách ghi; rà 157 cặp thật
+// thấy 34 cặp "lệch Trib" chỉ vì thế). Chữ khác hệ ký hiệu ("S24-9" vs
+// "1/24/9") vẫn là khác.
 export function hasTribChanged(oldValue: string | null, newValue: string | null): boolean {
-  const oldKey = normalizeDevicePositionKey(oldValue ?? "");
-  const newKey = normalizeDevicePositionKey(newValue ?? "");
-  return oldKey !== newKey;
+  return tribCompareKey(oldValue) !== tribCompareKey(newValue);
 }
 
 function tribsEqual(a: string | null, b: string | null): boolean | null {
   if (!a || !b) return null;
-  return normalizeDevicePositionKey(a) === normalizeDevicePositionKey(b);
+  return tribCompareKey(a) === tribCompareKey(b);
 }
 
 interface TrunkGroup {
@@ -189,10 +192,15 @@ function buildDetail(
   similarity: number
 ): CircuitPairDetail {
   const trunkOwnPositionCanonical = trunkCanonicalPosition(group.rackCode, group.portNumbers, trunkPorts);
-  const transitSplit = group.transitText ? splitOdfDeviceStructure(group.transitText) : null;
-  const trunkTransitOdfPart = transitSplit?.matched ? transitSplit.odfPart ?? null : null;
-  const trunkTransitDevicePortText = transitSplit?.matched ? transitSplit.devicePortText ?? null : null;
-  const trunkTransitTrib = transitSplit?.matched ? transitSplit.port ?? null : null;
+  // Tách Chuyển tiếp bằng parseTransitLoose TRƯỚC (2026-12-26): hiểu được cả
+  // kiểu thiếu dấu cách quanh "-", kiểu ghi NGƯỢC "thiết bị (Trib) - ODF..."
+  // (splitOdfDeviceStructure tách nhầm kiểu này: coi "thiết bị (Trib)" là phần
+  // ODF) và kiểu chỉ ghi ODF. Không khớp kiểu nào thì mới dùng cách tách cũ.
+  const loose = group.transitText ? parseTransitLoose(group.transitText) : null;
+  const transitSplit = !loose && group.transitText ? splitOdfDeviceStructure(group.transitText) : null;
+  const trunkTransitOdfPart = loose ? loose.odf : transitSplit?.matched ? transitSplit.odfPart ?? null : null;
+  const trunkTransitDevicePortText = loose ? (loose.device ? `${loose.device} (${loose.trib})` : null) : transitSplit?.matched ? transitSplit.devicePortText ?? null : null;
+  const trunkTransitTrib = loose ? loose.trib : transitSplit?.matched ? transitSplit.port ?? null : null;
 
   return {
     deviceCircuitId: deviceCircuit.id,

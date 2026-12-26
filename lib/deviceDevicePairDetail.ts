@@ -5,6 +5,7 @@ import { hasPositionChanged } from "@/lib/circuitPairSync";
 import { buildCounterpartNextPosition } from "@/lib/deviceDeviceSync";
 import { planBulkMirrorLinks, fetchExistingMirrorLinks, type MirrorLinkCandidate } from "@/lib/bulkMirrorLink";
 import { resolveDeviceByExactOrAlias, type DeviceAliasRow } from "@/lib/deviceAliases";
+import { tribCompareKey } from "@/lib/transitCanonical";
 import { findMirrorTrunkCircuits, cleanupAfterMirrorCascade } from "@/lib/mirrorTrunkCircuits";
 import type { UnlinkedDeviceDevicePair } from "@/lib/unlinkedMirrorPairs";
 import type { DeviceCircuitRow } from "@/lib/deviceCircuits";
@@ -123,7 +124,7 @@ export function checkDirection(
     return { odf: same, trib: same, device: same, writtenDevice: a.deviceName ?? null, missingDevicePart: false, ambiguousWith: [], ok: same };
   }
   const odf = odfEqual(a.odfPart ?? null, e.odfPart ?? null);
-  const trib = textKey(a.port ?? null) === textKey(e.port ?? null);
+  const trib = tribCompareKey(a.port) === tribCompareKey(e.port);
   const written = a.deviceName ?? "";
   let device = normalizeDeviceNameKey(written) === normalizeDeviceNameKey(e.deviceName ?? "");
   if (!device && expectedDevice) device = resolveDeviceByExactOrAlias(written, devices, aliases)?.id === expectedDevice.id;

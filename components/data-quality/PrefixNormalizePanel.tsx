@@ -81,11 +81,12 @@ export default function PrefixNormalizePanel() {
   return (
     <RoleGate allow={["operator", "admin"]}>
       <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900">
-        <p className="font-medium">Chuẩn hóa tên thiết bị theo Danh mục (đủ tiền tố &quot;ADN1.&quot;)</p>
+        <p className="font-medium">Chuẩn hóa tên thiết bị (đủ tiền tố &quot;ADN1.&quot;) và tọa độ ODF trong Chuyển tiếp</p>
         <p className="mt-0.5 text-xs text-indigo-800">
           Dữ liệu cũ ghi tên thiết bị thiếu tiền tố (vd &quot;IDC#2&quot;) hoặc ghi khác cách (&quot;AĐN1.NIX#2&quot;). Sửa cho đúng tên Danh mục ở Vị trí
           ODF (tiếp theo), Chuyển tiếp, Thư viện vị trí thiết bị; tên luồng chỉ thêm tiền tố chỗ đang thiếu. Tên khớp nhiều thiết bị (vd &quot;PE#2&quot;)
-          hoặc không có trong Danh mục thì không đụng.
+          hoặc không có trong Danh mục thì không đụng. Chuyển tiếp bên ODF trung kế ghi về đúng 1 dạng &quot;ODF 7/15 (01,02) - thiết bị
+          (Trib)&quot; (thay cho &quot;ODF7/15/1,2&quot;, thiếu dấu cách, ghi ngược thứ tự).
         </p>
         {error && <p className="mt-1 text-xs text-red-600">Lỗi: {error}</p>}
         {(phase === "idle" || phase === "loading") && (
@@ -100,7 +101,7 @@ export default function PrefixNormalizePanel() {
             ) : (
               <>
                 <FixList title="Vị trí ODF (tiếp theo)" items={plan.next} />
-                <FixList title="Chuyển tiếp (ODF trung kế)" items={plan.transit} />
+                <FixList title="Chuyển tiếp (ODF trung kế) — tọa độ ODF + tên thiết bị" items={plan.transit} />
                 <FixList title="Thư viện vị trí thiết bị — đổi tên" items={plan.libraryRename} />
                 {plan.libraryRemove.length > 0 && (
                   <details className="mt-1">

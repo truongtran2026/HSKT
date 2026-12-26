@@ -6604,3 +6604,37 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   (đã thử: chưa đăng nhập thì `/so-do-lien-ket` và `/so-do-lien-ket.html` đều
   307 -> `/login`).
 - `verify.sh` ĐẠT (tsc, 63 test, build).
+
+## 128. Chuẩn hóa "Chuyển tiếp" bên ODF trung kế (dạng "ODF 7/15 (01,02) - thiết bị (Trib)") + so Trib khoan dung cách ghi (2026-12-26)
+
+- **Yêu cầu người dùng**: "157 cặp luồng khớp vị trí ODF nhưng chưa liên kết
+  mirror hầu như là bị sai lệch ODF tí do vị trí chuyển tiếp bên trung kế chưa
+  được chuẩn hóa... hãy chuẩn hóa lại các ODF thành 'ODF 7/15 (01,02)' thay vì
+  'ODF7/15/1,2' => quét lại tôi nghĩ 157 cặp sẽ còn lại ít hơn".
+- **Rà 157 cặp (chỉ đọc)**: đối chiếu ODF vốn so theo SỐ nên "ODF7/15/1,2" tự
+  nó không gây lệch. Nguyên nhân thật: 40 cặp Chuyển tiếp ghi sai DẠNG (thiếu
+  dấu cách quanh "-", ghi NGƯỢC "thiết bị (Trib) - ODF..." — cách tách cũ coi
+  nhầm "thiết bị (Trib)" là phần ODF, hoặc chỉ có ODF); 34 cặp Trib chỉ khác
+  cách ghi ("et-3/3/0" vs "3/3/0", "1-19-4" vs "1/19/4"); 62 cặp chỉ khác tên
+  luồng; số còn lại lệch số liệu thật.
+- **Đã sửa**:
+  - `lib/transitCanonical.ts` (mới, + test 8 ca): `parseTransitLoose()` tách
+    được 3 kiểu (ODF trước, ghi ngược, chỉ ODF, kể cả thiếu dấu cách);
+    `canonicalizeTransitText()` -> "ODF x/y (a,b) - <tên thiết bị Danh mục>
+    (<Trib giữ nguyên>)" (tọa độ qua matchTrunkPosition +
+    formatCanonicalOdfPosition; không khớp rack thật thì giữ nguyên chữ ODF);
+    `tribCompareKey()` bỏ tiền tố "et-/xe-/ge-..." và coi "-" = "/" (KHÔNG
+    gộp "S24-9" với "1/24/9").
+  - `lib/circuitPairSync.ts` — tách Chuyển tiếp bằng `parseTransitLoose` trước;
+    `hasTribChanged`/`tribsEqual` dùng `tribCompareKey` (form Sửa cũng bớt chặn
+    lưu oan vì khác cách ghi Trib). `lib/deviceDevicePairDetail.ts` cũng so Trib
+    theo khóa này.
+  - `lib/devicePrefixNormalize.ts` — phần Chuyển tiếp của khung "Chuẩn hóa"
+    dùng `canonicalizeTransitText` (tọa độ + tên thiết bị cùng lúc).
+- **Mô phỏng trên dữ liệu thật** (trong bộ nhớ, không ghi): 535 dòng Chuyển
+  tiếp sẽ được chuẩn hóa. Cặp thiết bị-trung kế chưa liên kết vẫn 157 (chỉ giảm
+  khi liên kết), nhưng số cặp khớp vị trí + Trib (tick liên kết được) tăng 105
+  -> 113; còn 44 cặp lệch số liệu thật (vd FW#1 8/1/1: luồng ODF 7/11 (23,24)
+  vs Chuyển tiếp (47,48); FW#2: Chuyển tiếp "ODF 5/16 (39,34)").
+- `verify.sh` ĐẠT (tsc, 71 test, build). Chưa ghi dữ liệu thật — người dùng
+  bấm "Chuẩn hóa" ở /data-quality (có xem trước).
