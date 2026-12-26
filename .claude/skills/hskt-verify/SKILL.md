@@ -37,7 +37,7 @@ Với mỗi thay đổi thuộc loại dưới đây, mở CẢ HAI phía:
 | --- | --- |
 | Hàm export trong `lib/` đổi chữ ký/kiểu trả về | `grep -rn "tenHam" app components lib scripts` — mọi nơi gọi truyền đúng tham số, đọc đúng trường. |
 | Route `app/api/**` đổi mã trạng thái/JSON | Nơi `fetch` route đó (vd `components/settings/UserManagementPanel.tsx`) đọc đúng trường, xử lý đúng mã lỗi. |
-| `middleware.ts` | Route `/login` vẫn vào được khi chưa đăng nhập; route khác bị chặn; `/api/*` chưa đăng nhập trả JSON 401. |
+| `proxy.ts` (trước Next 16 là `middleware.ts`) | Route `/login` vẫn vào được khi chưa đăng nhập; route khác bị chặn; `/api/*` chưa đăng nhập trả JSON 401. |
 | Import động (`await import`) | Chỉ nằm trong hàm xử lý sự kiện/async, không làm Server Component nạp thư viện trình duyệt. |
 | Component props | Mọi nơi render component truyền đủ prop bắt buộc. |
 

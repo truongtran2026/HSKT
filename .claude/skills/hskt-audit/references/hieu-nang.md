@@ -16,7 +16,7 @@ quan và laptop, nhiều trang tải toàn bộ port/luồng của trạm mỗi 
 - `select("*")` trên bảng nhiều cột khi chỉ cần vài cột.
 
 ## Middleware và layout
-- `middleware.ts` gọi `supabase.auth.getUser()` (gọi mạng tới Supabase Auth) cho MỌI request khớp matcher — kể cả prefetch. `app/layout.tsx` lại gọi `getUser()` lần nữa. Đánh giá chi phí thật; lưu ý `getUser()` là lựa chọn bảo mật có chủ đích, không đề xuất đổi sang `getSession()`.
+- `proxy.ts` (trước Next 16 là `middleware.ts`) gọi `supabase.auth.getUser()` (gọi mạng tới Supabase Auth) cho MỌI request khớp matcher — kể cả prefetch. `app/layout.tsx` lại gọi `getUser()` lần nữa. Đánh giá chi phí thật; lưu ý `getUser()` là lựa chọn bảo mật có chủ đích, không đề xuất đổi sang `getSession()`.
 
 ## Render phía client
 - Bảng hàng nghìn dòng render một lần không ảo hóa, lọc/sắp xếp tính lại mỗi lần gõ phím mà không `useMemo`.

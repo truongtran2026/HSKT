@@ -14,7 +14,7 @@ không cần qua app. Vì vậy RLS là chốt chặn duy nhất có ý nghĩa v
 ## Route API và service role key
 - `lib/supabaseAdminServer.ts` chỉ được import trong `app/api/**/route.ts`, và mỗi handler gọi `requireAdmin()` TRƯỚC khi dùng. Tìm: `grep -rn "supabaseAdminServer\|SERVICE_ROLE" app components lib`.
 - Không biến bí mật nào có tiền tố `NEXT_PUBLIC_` ngoài URL/anon key.
-- `middleware.ts`: matcher có chừa lọt route nào không. Khi chưa đăng nhập, route `/api/*` trả gì (redirect HTML hay 401 JSON) và nơi gọi `fetch` xử lý thế nào.
+- `proxy.ts` (trước Next 16 là `middleware.ts`): matcher có chừa lọt route nào không. Khi chưa đăng nhập, route `/api/*` trả gì (redirect HTML hay 401 JSON) và nơi gọi `fetch` xử lý thế nào.
 - Kiểm tra đầu vào route (id, role, mật khẩu): giới hạn hợp lý, không tin dữ liệu client.
 
 ## Phía trình duyệt
@@ -24,7 +24,7 @@ không cần qua app. Vì vậy RLS là chốt chặn duy nhất có ý nghĩa v
 
 ## Phụ thuộc
 - `npm audit --omit=dev --json`: chỉ báo lỗ hổng ảnh hưởng runtime thật, ghi rõ gói nào, đường đi phụ thuộc, có bản vá không.
-- Phiên bản `next`: đối chiếu với các lỗ hổng middleware/RSC đã biết của dòng 14.x.
+- Phiên bản `next`: đối chiếu với các lỗ hổng proxy (middleware)/RSC đã biết của dòng 16.x.
 
 ## Lưu ý phân loại
 - Sửa policy/RLS = đổi schema → `Cần người dùng duyệt: có`. Viết sẵn đoạn SQL đề xuất trong "Hướng sửa".

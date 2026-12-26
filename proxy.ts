@@ -13,7 +13,12 @@ import { NextResponse, type NextRequest } from "next/server";
 // bị thu hồi vẫn đọc "có session" như thường) — đây là bẫy đã được chính docs
 // Supabase cảnh báo cho middleware. getUser() luôn hỏi lại server, chậm hơn
 // 1 chút nhưng đúng.
-export async function middleware(request: NextRequest) {
+//
+// Next.js 16 (2026-12-26): file `middleware.ts` + hàm `middleware` đổi tên
+// thành `proxy.ts` + hàm `proxy` theo hướng dẫn nâng cấp chính thức (tên cũ
+// chỉ còn chạy kèm cảnh báo "deprecated"). Logic giữ NGUYÊN. Proxy luôn chạy
+// trên Node.js runtime (không còn edge) — @supabase/ssr chạy bình thường.
+export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

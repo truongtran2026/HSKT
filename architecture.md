@@ -6376,3 +6376,39 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
 - **Kiểm chứng**: `tsc` + `build` sạch; 10 trang mở bằng dữ liệu thật (chỉ đọc)
   hiện chữ giống hệt bản cũ; kết quả các hàm rà soát trùng khớp cả khi cố ý làm
   sai dữ liệu trong bộ nhớ. CHƯA bấm thử thêm/sửa/xóa luồng trên UI.
+
+## 121. Nâng thư viện: xlsx 0.20.3 (bản vá CDN), Next.js 16, @types/node 24 (2026-12-26)
+
+- **Yêu cầu người dùng**: nâng thư viện — bản vá/bản nhỏ trước, bản lớn thì đọc
+  hướng dẫn chuyển đổi, báo phải sửa gì và có đáng nâng không, chờ đồng ý.
+- **Bản vá/bản nhỏ**: không có (mọi thư viện đã ở bản mới nhất trong phạm vi
+  `^`). **`xlsx`**: bản npm dừng ở 0.18.5 và có lỗ hổng đã biết; SheetJS chỉ phát
+  hành bản vá trên CDN chính thức -> `package.json` trỏ thẳng
+  `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`. App chỉ dùng
+  `readFile`/`aoa_to_sheet`/`book_new`/`book_append_sheet`/`sheet_to_json`/
+  `writeFile` — không đổi API. Thử thật: xuất -> đọc lại Excel tiếng Việt khớp;
+  đọc được file gốc `M3.CQ-3 ... .xls` (42 sheet).
+- **Next.js 15.5 -> 16.5.3** (người dùng đồng ý): theo hướng dẫn chính thức
+  `nextjs.org/docs/app/guides/upgrading/version-16`:
+  - `middleware.ts` -> **`proxy.ts`**, hàm `middleware` -> `proxy` (logic giữ
+    nguyên; proxy luôn chạy Node.js runtime).
+  - Bỏ script `lint` (`next lint` bị gỡ ở Next 16; dự án chưa có cấu hình
+    ESLint nên trước giờ script này cũng không chạy được).
+  - Turbopack mặc định cho `next build` — dự án không có cấu hình webpack riêng
+    nên không phải sửa. Next tự cập nhật `tsconfig.json` (`jsx: react-jsx`,
+    thêm `.next/dev/types`).
+  - Không phải sửa gì khác: `params`/`cookies()` đã dùng dạng bất đồng bộ từ đợt
+    Next 15; không dùng `next/image`; `experimental.staleTimes` vẫn được hỗ trợ.
+  - Hết 2 cảnh báo bảo mật `postcss` nằm trong Next 15 — `npm audit` còn 0.
+  - Trình duyệt tối thiểu theo Next 16: Chrome/Edge 111+, Firefox 111+, Safari
+    16.4+ (máy Windows 7/8.1 chỉ chạy tới Chrome 109 sẽ không mở được web).
+- **`@types/node` 20 -> 24** cho khớp Node 24 (Vercel + máy làm việc).
+- **Chưa nâng (người dùng đồng ý để sau)**: TypeScript 7 (đi cùng Next 16, phải
+  bỏ `baseUrl` trong tsconfig), dotenv 18 (chỉ ảnh hưởng script), Recharts 3
+  (phải viết lại `<Legend payload>` ở Dashboard — prop bị gỡ), Tailwind 4 (đổi
+  cách cấu hình + ~190 tên class, có thay đổi giao diện nhỏ).
+- **Kiểm chứng**: `verify.sh` — tsc ĐẠT, build ĐẠT (Turbopack, biên dịch 7,9s),
+  không đổi migration; `lib/fetchAllPages.test.ts` 29/29 đạt. Chạy `next start`
+  bản production ở máy: chưa đăng nhập thì `/`, `/odf-trunk`,
+  `/odf-device/sua-luong`, `/api/admin/users` đều 307 -> `/login`; `/login` 200.
+  Skill `hskt-verify`/`hskt-audit` đổi tham chiếu sang `proxy.ts`.
