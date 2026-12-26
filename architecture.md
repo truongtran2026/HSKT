@@ -6573,3 +6573,21 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   migration. CHƯA bấm thử trên UI: các nút đều GHI dữ liệu thật — người dùng
   tự bấm sau khi xem trước. Thứ tự khuyên dùng: (1) Chuẩn hóa tên thiết bị, (2)
   Liên kết cặp khớp đủ, (3) xác nhận từng nhóm tên, (4) xử lý cặp lệch số liệu.
+
+## 126. Làm lại giao diện trang đăng nhập (2026-12-26)
+
+- **Yêu cầu người dùng**: "làm lại giao diện trang login đi, xấu quá".
+- **Vấn đề cũ**: `/login` nằm TRONG khung app — Sidebar (menu) vẫn hiện bên
+  trái dù chưa đăng nhập, form là 1 ô nhỏ giữa nền xám.
+- **Đã sửa**:
+  - `components/Sidebar.tsx` — `return null` khi đang ở `/login` (đặt sau mọi hook).
+  - `app/login/page.tsx` — toàn màn hình (`fixed inset-0`), chia 2 nửa: trái là
+    dải màu primary-700 với tiêu đề + hình khung ODF/dây nhảy vẽ bằng SVG (chỉ
+    hiện ở màn hình rộng `lg`); phải là form. Thêm nút Hiện/Ẩn mật khẩu, nhớ
+    EMAIL lần đăng nhập trước (localStorage, KHÔNG lưu mật khẩu), vòng xoay khi
+    đang đăng nhập, `autoComplete` đúng chuẩn để trình duyệt gợi ý. Logic đăng
+    nhập (signInWithPassword + tải lại toàn trang) giữ nguyên.
+  - `app/login/layout.tsx` — font Be Vietnam Pro (next/font, tự phục vụ, đủ dấu tiếng Việt).
+- **Kiểm chứng**: `verify.sh` ĐẠT; chạy `next start` ở máy, chụp màn hình
+  bằng Chrome chạy ẩn ở khổ 1440px và 640px — đúng bố cục; `/` chưa đăng nhập
+  vẫn 307 -> `/login`. Chưa thử đăng nhập thật trên bản mới (cần mật khẩu).

@@ -240,6 +240,11 @@ export default function Sidebar({
   // được, không chỉ hover; (b) nút ☰ luôn hiện khi đang ẩn; (c) lớp nền mờ bấm
   // ra ngoài để đóng — onMouseLeave không bao giờ kích hoạt trên cảm ứng nên
   // trước đây mở overlay ra rồi không có cách đóng lại bằng tay.
+  // Trang đăng nhập dùng toàn màn hình riêng (làm lại giao diện 2026-12-26,
+  // người dùng: "làm lại giao diện trang login đi, xấu quá") — chưa đăng nhập
+  // thì menu không có ý nghĩa gì. Đặt SAU mọi hook (quy tắc hook của React).
+  if (pathname === "/login") return null;
+
   return (
     <>
       {!visible && (
