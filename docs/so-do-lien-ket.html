@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sơ đồ liên kết HSKT</title>
+<meta name="claude:search" content="Sơ đồ liên kết dữ liệu của web hồ sơ ODF: chọn màn hình và ô định sửa (tên luồng, Trib, vị trí ODF, chuyển tiếp...) để thấy ngay bảng nào tự cập nhật theo, chỗ nào bị chặn và chỗ nào phải làm tay. Gồm sơ đồ khối các bảng nối bằng mũi tên, bảng quy tắc khớp giữa hai đầu luồng và danh sách chỗ liên kết còn lỏng. Giống một sơ đồ quan hệ dữ liệu (ER diagram) kèm bảng tra tác động khi sửa.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1220);--ink:light-dark(#0f172a,#e2e8f0);--soft:light-dark(#475569,#94a3b8);
+--line:light-dark(#cbd5e1,#334155);--card:light-dark(#f8fafc,#111a2e);
+--blue:light-dark(#2563eb,#60a5fa);--band:light-dark(#1d4ed8,#12306f);--bandink:#ffffff;--pale:light-dark(#eff6ff,#13234a);
+--warn:light-dark(#c2410c,#fb923c);--warnbg:light-dark(#fff7ed,#3a1f0e);--miss:light-dark(#be123c,#fb7185)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--band);color:var(--bandink)}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.05;margin:0 0 10px;font-weight:700}
+header p{margin:0;max-width:68ch;color:#dbeafe;font-size:17px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:22px}
+.fig b{display:block;font-size:30px;line-height:1.1;font-weight:700}
+.fig span{font-size:14px;color:#dbeafe}
+.fig.hot b{color:#fde68a}
+.figs small{flex-basis:100%;color:#bfdbfe;font-size:13px}
+h2{font-size:26px;line-height:1.15;margin:0 0 6px}
+.lead{color:var(--soft);margin:0 0 18px;max-width:75ch}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:inherit;color:inherit;cursor:pointer}
+.tab{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:9px 16px;min-height:44px;font-weight:500}
+.tab[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.items{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.item{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 13px;min-height:44px;font-size:15px}
+.item[aria-pressed=true]{border-color:var(--blue);background:var(--pale);color:var(--blue);font-weight:600}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.explore{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.explore{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+figure{margin:0}
+#map{width:100%;min-width:720px;height:auto;display:block;color:var(--ink)}
+figcaption{font-size:13px;color:var(--soft);margin-top:6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--soft);margin-top:8px}
+.legend i{display:inline-block;width:26px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+.panel h3{font-size:19px;margin:0 0 4px}
+.panel .saves{margin:0 0 14px;color:var(--soft);font-size:15px}
+.panel .saves b{color:var(--ink)}
+.grp{margin:0 0 14px}
+.grp h4{font-size:14px;margin:0 0 6px;font-weight:600}
+.grp ul{margin:0;padding-left:20px}
+.grp li{margin:4px 0;font-size:15px}
+.grp.auto h4{color:var(--blue)}.grp.block h4{color:var(--warn)}.grp.miss h4{color:var(--miss)}
+.grp.block{background:var(--warnbg);border-radius:8px;padding:10px 12px}
+.tag{font-size:12px;font-weight:600;border-radius:4px;padding:1px 6px;margin-right:6px;background:var(--pale);color:var(--blue);white-space:nowrap}
+.new{font-size:12px;font-weight:600;color:#fff;background:var(--blue);border-radius:4px;padding:1px 6px;margin-left:6px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--soft);font-weight:600}
+td b{font-weight:600}
+.alt{background:var(--card)}
+.gap td:first-child{font-weight:600;white-space:nowrap}
+.num{font-size:22px;font-weight:700;color:var(--warn)}
+footer{color:var(--soft);font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){#map path,#map rect{transition:opacity .15s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="wrap">
+  <h1>Sửa một ô, những gì đổi theo</h1>
+  <p>Chọn màn hình và ô bạn định sửa: sơ đồ sáng lên đúng những chỗ hệ thống tự cập nhật, chỗ bị chặn lưu và chỗ vẫn phải sửa tay. Hai đầu chỉ tự đồng bộ khi đã <b>liên kết</b> với nhau.</p>
+  <div class="figs">
+    <div class="fig hot"><b>393</b><span>cặp thiết bị↔thiết bị khớp nhưng chưa liên kết (387 trùng tên 100%)</span></div>
+    <div class="fig hot"><b>160</b><span>cặp thiết bị↔trung kế khớp vị trí nhưng chưa liên kết</span></div>
+    <div class="fig"><b>2</b><span>cặp đã liên kết nhưng dữ liệu 2 bên lệch</span></div>
+    <small>Số liệu đếm trên dữ liệu thật ngày 26/12/2026. Cặp chưa liên kết không tự đồng bộ và không bị xóa theo nhau.</small>
+  </div>
+</div></header>
+
+<section class="band" id="tra-cuu"><div class="wrap">
+  <h2>Tra cứu theo ô</h2>
+  <p class="lead">Luồng A là luồng đang sửa. Ba ô bên phải sơ đồ (trung kế, thiết bị đầu kia, trung kế đầu kia) là các "đầu kia" có thể đã liên kết với A.</p>
+  <div class="tabs" id="tabs" role="group" aria-label="Màn hình"></div>
+  <div class="items" id="items" role="group" aria-label="Ô hoặc thao tác"></div>
+  <div class="explore">
+    <figure>
+      <div class="scroll"><svg id="map" viewBox="0 0 1000 540" role="img" aria-label="Sơ đồ các bảng dữ liệu và mũi tên liên kết; phần sáng là chỗ bị ảnh hưởng bởi ô đang chọn"></svg></div>
+      <figcaption>Ô xanh đậm là ô đang sửa. Mũi tên sáng là chỗ bị ảnh hưởng; mũi tên mờ không liên quan.</figcaption>
+      <div class="legend">
+        <span><i style="border-color:var(--blue)"></i>tự cập nhật</span>
+        <span><i style="border-color:var(--warn)"></i>bị chặn hoặc hỏi lại</span>
+        <span><i style="border-color:var(--miss);border-top-style:dotted"></i>không tự cập nhật, phải sửa tay</span>
+        <span><i style="border-color:currentColor"></i>liên kết thật (mirror_of_id, device_id)</span>
+        <span><i style="border-color:currentColor;border-top-style:dashed"></i>khớp bằng chữ</span>
+      </div>
+    </figure>
+    <div class="panel" id="panel" aria-live="polite"></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="quy-tac"><div class="wrap">
+  <h2>Quy tắc khớp giữa hai đầu</h2>
+  <p class="lead">Đây là chuẩn để biết dữ liệu đúng hay sai. Hai luồng đã liên kết phải thỏa đúng các dòng này; lệch dòng nào là sai ở đó.</p>
+  <table class="stack">
+    <thead><tr><th>Quy tắc</th><th>Phải bằng nhau</th><th>Kiểm ở đâu</th></tr></thead>
+    <tbody id="rules"></tbody>
+  </table>
+</div></section>
+
+<section class="band" id="cho-long"><div class="wrap">
+  <h2>Chỗ liên kết còn lỏng</h2>
+  <p class="lead">Các chỗ dưới đây hệ thống chưa tự làm. Sửa một bên thì bên kia vẫn giữ giá trị cũ cho tới khi sửa tay.</p>
+  <table class="stack gap">
+    <thead><tr><th>Mã</th><th>Chuyện gì xảy ra</th><th>Hậu quả</th><th>Đề xuất</th></tr></thead>
+    <tbody id="gaps"></tbody>
+  </table>
+</div></section>
+
+<footer class="band alt"><div class="wrap">
+  Viết theo code ở nhánh main ngày 26/12/2026 (lib/devicePortMove.ts, lib/circuitPairSync.ts, lib/mirrorTrunkCircuits.ts, lib/deviceDeviceSync.ts, PortTable.tsx, DeviceCircuitList.tsx, DevicePositionMapClient.tsx). Bản gốc nằm trong repo: docs/so-do-lien-ket.html — sửa luồng đồng bộ nào thì cập nhật file này cùng lúc.
+</div></footer>
+
+<script>
+{
+// ---------- Sơ đồ: các khối (bảng) và hàng (cột) ----------
+const RH = 27, HH = 46;
+const N = {
+  lib: { x: 15,  y: 15,  w: 245, t: "Thư viện vị trí thiết bị", s: "device_position_map", r: ["Thiết bị", "Trib", "Vị trí ODF"] },
+  cat: { x: 15,  y: 330, w: 245, t: "Danh mục thiết bị", s: "devices", r: ["Tên thiết bị"] },
+  A:   { x: 340, y: 15,  w: 265, t: "Luồng thiết bị A", s: "Hồ sơ đấu nối · đang sửa", r: ["Tên luồng", "Thiết bị", "Trib", "Vị trí ODF (thiết bị)", "Vị trí ODF (tiếp theo)", "Giao tiếp", "Đối phương", "Ghi chú"] },
+  T:   { x: 690, y: 15,  w: 250, t: "Luồng trung kế", s: "Hồ sơ ODF trung kế", r: ["Tên luồng", "Port (ODF x/y)", "Sợi", "Chuyển tiếp", "Giao tiếp, Đối phương", "PA ứng cứu, Ghi chú"] },
+  B:   { x: 340, y: 330, w: 265, t: "Luồng thiết bị đầu kia", s: "cặp thiết bị–thiết bị", r: ["Tên luồng", "Thiết bị", "Trib", "Vị trí ODF (thiết bị)", "Vị trí ODF (tiếp theo)", "Giao tiếp, Đối phương"] },
+  T2:  { x: 690, y: 345, w: 250, t: "Luồng trung kế đầu kia", s: "cặp trung kế–trung kế", r: ["Tên luồng", "Port (ODF x/y)", "Chuyển tiếp"] },
+};
+// Cạnh: [id, từ khối, hàng, tới khối, hàng, kiểu (fk = liên kết thật, txt = khớp chữ), nhãn]
+const E = [
+  ["lib1", "A", 1, "lib", 0, "txt", "Thiết bị"],
+  ["lib2", "A", 2, "lib", 1, "txt", "Trib"],
+  ["lib3", "A", 3, "lib", 2, "txt", "ODF"],
+  ["cat", "A", 1, "cat", 0, "fk", "device_id"],
+  ["catcp", "A", 6, "cat", 0, "txt", "ADN1.x"],
+  ["tname", "A", 0, "T", 0, "txt", "tên"],
+  ["tdev", "A", 1, "T", 3, "txt", "thiết bị"],
+  ["ttrib", "A", 2, "T", 3, "txt", "(Trib)"],
+  ["town", "A", 3, "T", 3, "txt", "phần ODF"],
+  ["tnext", "A", 4, "T", 1, "txt", "= port thật"],
+  ["tmeta", "A", 5, "T", 4, "txt", "không đồng bộ"],
+  ["tmir", "A", -1, "T", -1, "fk", "mirror_of_id"],
+  ["bname", "A", 0, "B", 0, "txt", "tên"],
+  ["bnext", "A", 4, "B", 3, "txt", "ODF – B (Trib B)"],
+  ["bback", "B", 4, "A", 3, "txt", "ODF – A (Trib A)"],
+  ["bmeta", "A", 5, "B", 5, "txt", "giao tiếp"],
+  ["bcp", "A", 6, "B", 5, "txt", "đối phương"],
+  ["bmir", "A", -1, "B", -1, "fk", "mirror_of_id"],
+  ["tt", "T", 3, "T2", 1, "txt", "trỏ port"],
+  ["ttname", "T", 0, "T2", 0, "txt", "tên"],
+  ["ttmir", "T", -1, "T2", -1, "fk", "mirror_of_id"],
+];
+
+// ---------- Nội dung tra cứu (theo code thật) ----------
+const S = [
+ { id: "dau-noi", t: "Hồ sơ đấu nối", items: [
+  { t: "Tên luồng", edit: [["A", 0]], saves: "Tên luồng của A",
+    auto: [["Luồng trung kế đã liên kết", "đổi tên theo A"], ["Luồng thiết bị đầu kia đã liên kết", "đổi tên theo A"]],
+    miss: [["Cặp chưa liên kết (hàng đợi)", "giữ tên cũ"]],
+    hi: { auto: ["tname", "bname"] } },
+  { t: "Trib", edit: [["A", 2]], saves: "Trib của A",
+    auto: [["Thư viện", "thêm dòng (thiết bị, Trib, ODF) nếu chưa có; có rồi mà khác ODF thì chỉ cảnh báo"], ["Thiết bị đầu kia đã liên kết", "dựng lại Vị trí ODF (tiếp theo) theo Trib mới"]],
+    block: ["A đã liên kết với luồng trung kế mà Trib đổi → không lưu. Dùng nút ⇄ Chuyển port.", "Trib mới đang có luồng khác cùng thiết bị → không lưu."],
+    miss: [["Thư viện", "dòng của Trib cũ vẫn còn (⇄ Chuyển port đổi được cả hai)"]],
+    hi: { auto: ["lib2", "bback"], block: ["ttrib"], miss: [] } },
+  { t: "Vị trí ODF (thiết bị)", edit: [["A", 3]], saves: "Vị trí ODF (thiết bị) của A",
+    auto: [["Thư viện", "thêm dòng nếu chưa có"], ["Thiết bị đầu kia đã liên kết", "dựng lại Vị trí ODF (tiếp theo) theo ODF mới"]],
+    block: ["A đã liên kết với luồng trung kế mà đổi sang số ODF khác → không lưu (dùng Kiểm tra đồng bộ hoặc Gỡ liên kết)."],
+    miss: [["Thư viện", "dòng ODF cũ không tự đổi — sửa ở trang Thư viện"]],
+    hi: { auto: ["lib3", "bback"], block: ["town"] } },
+  { t: "Vị trí ODF (tiếp theo)", edit: [["A", 4]], saves: "Vị trí ODF (tiếp theo) của A (Ô1 ODF, Ô2 thiết bị/cáp quang, Ô3 Trib/sợi)",
+    auto: [["Danh mục thiết bị", "thiết bị đầu xa chưa có → hỏi tạo (Hủy là không lưu)"], ["Thư viện", "thêm dòng cho thiết bị đầu xa (thiết bị, Trib, ODF)"],
+      ["Đầu xa là port trung kế trống", "tạo luồng trung kế + Chuyển tiếp + liên kết"], ["Đầu xa là thiết bị + Trib trống", "tạo luồng đầu kia + liên kết"],
+      ["Đầu xa đã có luồng cùng tên", "tự liên kết, không hỏi"], ["Đầu xa có luồng khác tên", "hỏi xóa và tạo lại — đã liên kết với A thì không hỏi nữa (sửa 26/12)"]],
+    block: ["Port/sợi gõ không có thật trong tuyến cáp → không lưu.", "A đã liên kết trung kế mà đổi sang port khác → không lưu."],
+    hi: { auto: ["tnext", "tmir", "bnext", "bmir"], block: [] } },
+  { t: "Giao tiếp", edit: [["A", 5]], saves: "Giao tiếp của A",
+    auto: [["Thiết bị đầu kia đã liên kết", "đổi theo"]], block: ["Giá trị chưa từng dùng (vd gõ 100 thay 100GE) → hỏi lại."],
+    miss: [["Luồng trung kế đã liên kết", "giữ giao tiếp cũ"]], hi: { auto: ["bmeta"], miss: ["tmeta"] } },
+  { t: "Đối phương", edit: [["A", 6]], saves: "Đối phương của A",
+    auto: [["Danh mục thiết bị", "ghi dạng ADN1.X (...) mà X chưa có → hỏi tạo thiết bị"], ["Thiết bị đầu kia đã liên kết", "đổi theo"]],
+    miss: [["Luồng trung kế đã liên kết", "giữ đối phương cũ"]], hi: { auto: ["catcp", "bcp"], miss: ["tmeta"] } },
+  { t: "Ghi chú", edit: [["A", 7]], saves: "Ghi chú của A", auto: [], hi: {} },
+  { t: "Lưu mà không đổi gì", edit: [], saves: "Không ghi gì, chỉ đóng form", isNew: true,
+    auto: [["Mọi bảng khác", "không đụng tới — không còn hỏi \"đã có luồng\" khi chẳng sửa gì (sửa 26/12)"]], hi: {} },
+  { t: "⇄ Chuyển port", edit: [["A", 1], ["A", 2]], saves: "Trib (và thiết bị, nếu chuyển sang thiết bị khác) của A; Vị trí ODF và đầu xa giữ nguyên",
+    auto: [["Tên luồng", "thay \"thiết bị cũ (Trib cũ)\" bằng giá trị mới"], ["Thư viện", "dòng (thiết bị cũ, Trib cũ) đổi sang giá trị mới; dòng cũ của cổng mới mà ghi ODF khác thì xóa"],
+      ["Luồng trung kế", "mọi Chuyển tiếp ghi \"… thiết bị (Trib cũ)\" đổi theo; luồng đã liên kết đổi tên"], ["Thiết bị đầu kia", "Vị trí ODF (tiếp theo) ghi Trib cũ đổi theo"], ["Đầu xa chưa có", "tạo + liên kết"]],
+    block: ["Cổng mới đang có luồng khác → không chuyển."], hi: { auto: ["lib1", "lib2", "cat", "tdev", "ttrib", "tname", "bback"] } },
+  { t: "Xóa luồng", edit: [["A", -1]], saves: "Xóa A",
+    auto: [["Luồng trung kế là mirror của A", "xóa theo; port về trống, xóa Chuyển tiếp"], ["Thiết bị đầu kia là mirror của A", "xóa theo"]],
+    miss: [["A là mirror của thiết bị đầu kia", "luồng đầu kia KHÔNG bị xóa (L2)"], ["Cặp chưa liên kết", "đầu kia không bị xóa (L1)"], ["Thư viện", "dòng giữ nguyên"]],
+    hi: { auto: ["tmir"], miss: ["bmir", "lib2"] } },
+ ]},
+ { id: "trung-ke", t: "ODF trung kế", items: [
+  { t: "Tên luồng", edit: [["T", 0]], saves: "Tên luồng trung kế",
+    auto: [["Luồng thiết bị đã liên kết", "đổi tên theo (và ghi lại vị trí theo trung kế)"]], miss: [["Luồng trung kế đầu kia đã liên kết", "giữ tên cũ (L5)"]],
+    hi: { auto: ["tname"], miss: ["ttname"] } },
+  { t: "Chuyển tiếp", edit: [["T", 3]], saves: "Chuyển tiếp của cả 2 sợi Tx/Rx",
+    auto: [["Danh mục thiết bị", "dạng \"ODF – ADN1.X (Trib)\" mà X chưa có → hỏi tạo"], ["Thư viện", "thêm (X, Trib, ODF)"], ["Hồ sơ đấu nối", "chưa có luồng ở X/Trib → tạo + liên kết; cùng tên → tự liên kết; khác tên → hỏi (đã liên kết thì không hỏi)"], ["Trỏ thẳng port trung kế khác", "tạo luồng đầu kia + liên kết"]],
+    block: ["Đã liên kết với luồng thiết bị mà phần ODF/Trib đổi số → không lưu."], hi: { auto: ["tmir", "tt", "ttmir", "cat", "lib3"], block: ["town", "ttrib"] } },
+  { t: "Ghép Tx/Rx (port thứ 2)", edit: [["T", 1]], saves: "Port của luồng; port bỏ ra trở về trống và xóa Chuyển tiếp của nó",
+    auto: [], miss: [["Luồng thiết bị đã liên kết", "Vị trí ODF (tiếp theo) vẫn ghi port cũ (L3)"]], hi: { miss: ["tnext"] } },
+  { t: "Giao tiếp, Đối phương, PA ứng cứu", edit: [["T", 4], ["T", 5]], saves: "Chỉ luồng trung kế này",
+    auto: [], miss: [["Luồng thiết bị đã liên kết", "giữ giá trị cũ (L5)"]], hi: { miss: ["tmeta"] } },
+  { t: "Sợi", edit: [["T", 2]], saves: "Số sợi của port", auto: [["Hồ sơ đấu nối", "chữ \"Cáp quang (tiếp theo)\" tự tính lại khi mở"]], hi: {} },
+  { t: "Lưu mà không đổi gì", edit: [], saves: "Không ghi gì, chỉ đóng form", isNew: true, auto: [["Mọi bảng khác", "không đụng tới (sửa 26/12)"]], hi: {} },
+  { t: "Chuyển tuyến", edit: [["T", 1], ["T", 3]], saves: "Luồng sang port/ODF mới; Chuyển tiếp chép sang port mới",
+    auto: [["Luồng thiết bị đã liên kết", "Vị trí ODF (tiếp theo) = vị trí mới"], ["Đầu xa chưa có", "tạo + liên kết"], ["Port cũ", "hỏi xóa (giữ tạm cả 2 nơi được)"]],
+    hi: { auto: ["tnext", "tmir", "tt"] } },
+  { t: "Xóa luồng", edit: [["T", -1]], saves: "Xóa luồng; port về trống, xóa Chuyển tiếp",
+    auto: [["Luồng gốc (thiết bị hoặc trung kế đầu kia)", "xóa theo nếu đã liên kết"]], miss: [["Cặp chưa liên kết", "đầu kia không bị xóa (L1)"]], hi: { auto: ["tmir", "ttmir"] } },
+ ]},
+ { id: "thu-vien", t: "Thư viện vị trí", items: [
+  { t: "Thêm dòng", edit: [["lib", 0], ["lib", 1], ["lib", 2]], saves: "Một dòng thư viện",
+    auto: [], block: ["ODF/DDF phải có thật.", "Một (thiết bị, Trib) chỉ có 1 ODF; một ODF thật chỉ của 1 (thiết bị, Trib)."], hi: {} },
+  { t: "Sửa Vị trí ODF", edit: [["lib", 2]], saves: "Vị trí ODF của dòng",
+    auto: [["Luồng thiết bị (chọn ở bảng cảnh báo)", "Vị trí ODF (thiết bị) đổi theo; luồng khác trỏ tới ODF đó đổi phần ODF"]],
+    miss: [["Luồng trung kế", "Chuyển tiếp vẫn ghi ODF cũ (L4)"]], hi: { auto: ["lib3", "bnext"], miss: ["town"] } },
+  { t: "Sửa Trib / thiết bị", edit: [["lib", 0], ["lib", 1]], saves: "Trib/thiết bị của dòng",
+    auto: [["Luồng đang chạy (chọn ở bảng cảnh báo)", "chuyển port theo — giống nút ⇄ (thêm 22/12)"]], miss: [["Nếu chọn \"Chỉ sửa thư viện\"", "luồng giữ Trib cũ, lệch thư viện"]],
+    hi: { auto: ["lib1", "lib2", "ttrib", "tdev", "bback"] } },
+  { t: "Xóa dòng", edit: [["lib", -1]], saves: "Xóa dòng thư viện", auto: [["Luồng (chọn ở bảng cảnh báo)", "xóa luôn luồng đã tick, hoặc giữ nguyên"]], hi: { auto: ["lib1", "lib2", "lib3"] } },
+ ]},
+ { id: "thiet-bi", t: "Danh mục thiết bị", items: [
+  { t: "Đổi tên / gộp", edit: [["cat", 0]], saves: "Tên thiết bị",
+    auto: [["Hồ sơ đấu nối", "luồng hiện tên mới (nối qua device_id)"], ["Thư viện", "đổi tên thiết bị theo"]],
+    miss: [["Chữ trong Chuyển tiếp, Vị trí ODF (tiếp theo), tên luồng", "vẫn ghi tên cũ (L6)"]], hi: { auto: ["cat", "lib1"], miss: ["tdev", "bnext"] } },
+  { t: "Xóa thiết bị (admin)", edit: [["cat", -1]], saves: "Xóa thiết bị",
+    auto: [["Hồ sơ đấu nối", "xóa mọi luồng của thiết bị và mirror của chúng"], ["Thư viện", "xóa dòng của thiết bị"]], hi: { auto: ["cat", "tmir", "bmir", "lib1"] } },
+ ]},
+];
+
+const RULES = [
+  ["Thiết bị ↔ trung kế", "Tên A = tên trung kế · Vị trí ODF (thiết bị) = phần ODF trong Chuyển tiếp · Trib = phần Trib trong Chuyển tiếp · Vị trí ODF (tiếp theo) = port thật của luồng trung kế", "Form Sửa: \"Kiểm tra đồng bộ\"; trang Chất lượng dữ liệu"],
+  ["Thiết bị ↔ thiết bị", "Vị trí ODF (tiếp theo) của A = \"ODF B – thiết bị B (Trib B)\" và ngược lại · Tên, giao tiếp, đối phương giống nhau", "Chất lượng dữ liệu (cặp chưa liên kết)"],
+  ["Trung kế ↔ trung kế", "Chuyển tiếp trỏ đúng port của luồng đầu kia · tên nên giống nhau", "Chất lượng dữ liệu"],
+  ["Thư viện", "Mỗi (thiết bị, Trib) đúng 1 Vị trí ODF, và bằng Vị trí ODF (thiết bị) của luồng ở Trib đó", "Chặn khi thêm/sửa thư viện; Chất lượng dữ liệu"],
+  ["Một cổng một luồng", "Một thiết bị + một Trib chỉ có đúng 1 luồng", "Chặn khi lưu"],
+  ["Port trung kế", "Port \"đang dùng\" khi và chỉ khi có luồng gắn vào", "Tự cập nhật khi Sửa/Chuyển tuyến/Xóa"],
+];
+
+const GAPS = [
+  ["L1", "Hai luồng khớp vị trí nhưng chưa liên kết (còn ở hàng đợi)", "Không tự đồng bộ; xóa một bên phải xóa tay bên kia", "Liên kết hàng loạt các cặp trùng tên 100% (387 cặp thiết bị↔thiết bị), cặp còn lại tick chọn nhiều"],
+  ["L2", "Xóa luồng thiết bị đang là mirror của luồng thiết bị khác", "Luồng gốc ở đầu kia còn lại", "Xóa đối xứng như bên trung kế"],
+  ["L3", "Thêm/bớt sợi (ghép Tx/Rx) bên trung kế", "Vị trí ODF (tiếp theo) bên thiết bị liên kết vẫn ghi port cũ", "Tự cập nhật như Chuyển tuyến"],
+  ["L4", "Sửa Vị trí ODF ở thư viện", "Chuyển tiếp bên trung kế vẫn ghi ODF cũ", "Đổi luôn phần ODF trong Chuyển tiếp"],
+  ["L5", "Giao tiếp/đối phương giữa thiết bị↔trung kế; tên giữa trung kế↔trung kế", "Hai bên ghi khác nhau", "Đồng bộ như tên luồng"],
+  ["L6", "Đổi tên thiết bị", "Chữ trong Chuyển tiếp, Vị trí ODF (tiếp theo), tên luồng vẫn tên cũ", "Gợi ý thay chữ khi đổi tên"],
+];
+
+// ---------- Vẽ ----------
+const svg = document.getElementById("map");
+const NS = "http://www.w3.org/2000/svg";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nodeH = (n) => HH + n.r.length * RH;
+const rowY = (n, i) => (i < 0 ? n.y + 22 : n.y + HH + i * RH + RH / 2);
+let state = { s: 0, i: 0 };
+
+function edgePath(e) {
+  const [, fa, fr, ta, tr] = e;
+  const a = N[fa], b = N[ta];
+  let x1, x2, c1, c2;
+  const y1 = rowY(a, fr), y2 = rowY(b, tr);
+  if (b.x > a.x + a.w) { x1 = a.x + a.w; x2 = b.x; const d = (x2 - x1) / 2; c1 = x1 + d; c2 = x2 - d; }
+  else if (b.x + b.w < a.x) { x1 = a.x; x2 = b.x + b.w; const d = (x1 - x2) / 2; c1 = x1 - d; c2 = x2 + d; }
+  else if (a.x > 600) { x1 = a.x + a.w; x2 = b.x + b.w; c1 = x1 + 48; c2 = x2 + 48; }
+  else { x1 = a.x; x2 = b.x; c1 = x1 - 52; c2 = x2 - 52; }
+  if (fr < 0) { // liên kết mirror: nối 2 tiêu đề khối
+    if (b.x > a.x + a.w) return { d: `M${a.x + a.w},${a.y + 14} L${b.x},${b.y + 14}`, lx: (a.x + a.w + b.x) / 2, ly: a.y + 8 };
+    const xm = a.x > 600 ? a.x + a.w : a.x + a.w;
+    return { d: `M${xm},${a.y + 22} C${xm + 40},${a.y + 22} ${xm + 40},${b.y + 22} ${xm},${b.y + 22}`, lx: xm + 34, ly: (a.y + b.y) / 2 + 22 };
+  }
+  return { d: `M${x1},${y1} C${c1},${y1} ${c2},${y2} ${x2},${y2}`, lx: (x1 + x2) / 2 + (c1 > x1 && c2 > x2 ? 40 : c1 < x1 && c2 < x2 ? -40 : 0), ly: (y1 + y2) / 2 };
+}
+
+function draw() {
+  const it = S[state.s].items[state.i];
+  const role = {};
+  for (const k of ["auto", "block", "miss"]) for (const id of it.hi[k] || []) role[id] = k;
+  const edit = new Set((it.edit || []).map(([n, r]) => n + ":" + r));
+  const touched = new Set();
+  for (const e of E) if (role[e[0]]) { touched.add(e[1]); touched.add(e[3]); }
+  for (const [n] of it.edit || []) touched.add(n);
+  const col = { auto: "var(--blue)", block: "var(--warn)", miss: "var(--miss)" };
+  let h = `<defs>${Object.entries(col).map(([k, c]) => `<marker id="m-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}</defs>`;
+  // khối
+  for (const [k, n] of Object.entries(N)) {
+    const on = touched.has(k);
+    const H = nodeH(n);
+    h += `<g opacity="${on || !touched.size ? 1 : 0.35}">`;
+    h += `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${H}" rx="8" fill="var(--bg)" stroke="${on ? "var(--blue)" : "var(--line)"}" stroke-width="${on ? 2 : 1.2}"/>`;
+    const wholeEdit = edit.has(k + ":-1");
+    h += `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${HH - 4}" rx="8" fill="${wholeEdit ? "var(--blue)" : "var(--pale)"}"/>`;
+    h += `<text x="${n.x + 12}" y="${n.y + 19}" font-size="15" font-weight="700" fill="${wholeEdit ? "#fff" : "currentColor"}">${esc(n.t)}</text>`;
+    h += `<text x="${n.x + 12}" y="${n.y + 35}" font-size="12" fill="${wholeEdit ? "#dbeafe" : "var(--soft)"}">${esc(n.s)}</text>`;
+    n.r.forEach((r, i) => {
+      const y = n.y + HH + i * RH;
+      const ed = edit.has(k + ":" + i);
+      if (ed) h += `<rect x="${n.x + 4}" y="${y + 2}" width="${n.w - 8}" height="${RH - 4}" rx="5" fill="var(--blue)"/>`;
+      else if (i) h += `<line x1="${n.x + 10}" x2="${n.x + n.w - 10}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="0.8"/>`;
+      h += `<text x="${n.x + 12}" y="${y + 18}" font-size="14" fill="${ed ? "#fff" : "currentColor"}" font-weight="${ed ? 600 : 400}">${esc(r)}</text>`;
+    });
+    h += `</g>`;
+  }
+  // cạnh (vẽ sau để nằm trên khối)
+  let labels = "";
+  for (const e of E) {
+    const p = edgePath(e);
+    const r = role[e[0]];
+    const kind = e[5];
+    const stroke = r ? col[r] : "currentColor";
+    const dash = r === "miss" ? "2 5" : kind === "txt" ? "6 5" : "none";
+    const op = r ? 1 : touched.size ? 0.12 : 0.4;
+    h += `<path d="${p.d}" fill="none" stroke="${stroke}" stroke-width="${r ? 2.6 : 1.4}" stroke-dasharray="${dash}" opacity="${op}" ${r ? `marker-end="url(#m-${r})"` : ""}/>`;
+    if (r) {
+      const w = e[6].length * 7 + 14;
+      labels += `<rect x="${p.lx - w / 2}" y="${p.ly - 11}" width="${w}" height="20" rx="4" fill="var(--bg)" stroke="${stroke}" stroke-width="1"/><text x="${p.lx}" y="${p.ly + 4}" font-size="12" text-anchor="middle" fill="${stroke}" font-weight="600">${esc(e[6])}</text>`;
+    }
+  }
+  svg.innerHTML = h + labels;
+}
+
+function panel() {
+  const it = S[state.s].items[state.i];
+  const li = (arr) => arr.map((x) => (Array.isArray(x) ? `<li><span class="tag">${esc(x[0])}</span>${esc(x[1])}</li>` : `<li>${esc(x)}</li>`)).join("");
+  let h = `<h3>${esc(S[state.s].t)} · ${esc(it.t)}${it.isNew ? '<span class="new">mới</span>' : ""}</h3><p class="saves">Lưu vào: <b>${esc(it.saves)}</b></p>`;
+  h += `<div class="grp auto"><h4>Tự cập nhật theo</h4>${it.auto && it.auto.length ? `<ul>${li(it.auto)}</ul>` : "<p style=\"margin:0;font-size:15px;color:var(--soft)\">Không bảng nào khác.</p>"}</div>`;
+  if (it.block && it.block.length) h += `<div class="grp block"><h4>Bị chặn hoặc hỏi lại khi</h4><ul>${li(it.block)}</ul></div>`;
+  if (it.miss && it.miss.length) h += `<div class="grp miss"><h4>Không tự cập nhật — phải sửa tay</h4><ul>${li(it.miss)}</ul></div>`;
+  document.getElementById("panel").innerHTML = h;
+}
+
+function controls() {
+  document.getElementById("tabs").innerHTML = S.map((s, k) => `<button class="tab" id="tab-${s.id}" aria-pressed="${k === state.s}" data-s="${k}">${esc(s.t)}</button>`).join("");
+  document.getElementById("items").innerHTML = S[state.s].items.map((it, k) => `<button class="item" id="it-${state.s}-${k}" aria-pressed="${k === state.i}" data-i="${k}">${esc(it.t)}</button>`).join("");
+}
+
+function render() { controls(); draw(); panel(); try { localStorage.setItem("hskt-sodo", JSON.stringify(state)); } catch (e) {} }
+
+document.getElementById("tabs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-s]"); if (!b) return; state = { s: +b.dataset.s, i: 0 }; render(); });
+document.getElementById("items").addEventListener("click", (ev) => { const b = ev.target.closest("[data-i]"); if (!b) return; state.i = +b.dataset.i; render(); });
+
+document.getElementById("rules").innerHTML = RULES.map((r) => `<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("");
+document.getElementById("gaps").innerHTML = GAPS.map((g) => `<tr><td>${esc(g[0])}</td><td>${esc(g[1])}</td><td>${esc(g[2])}</td><td>${esc(g[3])}</td></tr>`).join("");
+
+try { const saved = JSON.parse(localStorage.getItem("hskt-sodo") || "null"); if (saved && S[saved.s] && S[saved.s].items[saved.i]) state = saved; else state = { s: 0, i: 1 }; } catch (e) { state = { s: 0, i: 1 }; }
+render();
+}
+</script>
+</body>
+</html>

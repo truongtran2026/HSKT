@@ -6412,3 +6412,48 @@ Các quyết định dưới đây đã hỏi và được người dùng xác n
   bản production ở máy: chưa đăng nhập thì `/`, `/odf-trunk`,
   `/odf-device/sua-luong`, `/api/admin/users` đều 307 -> `/login`; `/login` 200.
   Skill `hskt-verify`/`hskt-audit` đổi tham chiếu sang `proxy.ts`.
+
+## 122. Sơ đồ liên kết + "Lưu mà không đổi gì thì không làm gì" + không hỏi xóa/tạo lại với luồng ĐÃ liên kết (2026-12-26)
+
+- **Yêu cầu người dùng**: "liên kết giữa các bảng là nhiều, khó kiểm soát...
+  hãy cho tôi một sơ đồ liên kết để khi tôi điều chỉnh giá trị của một luồng
+  (các ô bất kỳ) thì sẽ biết cái gì đổi và ở các bảng khác cái gì sẽ được cập
+  nhật... có khi edit nhưng chả đổi gì sau đó save lại thì cũng cảnh báo đã
+  có luồng trong khi chả có gì đổi cả... có nhiều đề xuất rõ ràng là khớp với
+  nhau mà chả thấy liên kết gì cả, vẫn ở hàng đợi nhưng khi xóa 1 luồng thì
+  rõ ràng phải làm nhân công ở luồng đầu kia".
+- **Sơ đồ** — `docs/so-do-lien-ket.html` (trang tự chứa, mở thẳng bằng trình
+  duyệt; bản xem trên claude.ai tạo từ đúng file này). Chọn màn hình + ô/thao
+  tác -> sáng lên chỗ TỰ cập nhật / bị CHẶN-hỏi / KHÔNG tự cập nhật. Kèm bảng
+  "Quy tắc khớp giữa hai đầu" (chuẩn để biết đúng/sai) và "Chỗ liên kết còn
+  lỏng" L1–L6. **Quy định**: sửa đường đồng bộ nào thì cập nhật mảng `S`/`E`/
+  `GAPS` trong file này cùng lúc.
+- **Nguyên nhân cảnh báo sai**: sau khi Lưu, các hàm tự tạo/liên kết đầu xa
+  chỉ so TÊN với luồng đang chiếm đầu xa — luồng đó CHÍNH LÀ luồng đã liên kết
+  (mirror_of_id) nhưng tên 2 bên ghi hơi khác vẫn bị hỏi "XÓA ... và TẠO LẠI".
+  Và Lưu luôn chạy toàn bộ chuỗi bước phụ dù không ô nào đổi.
+- **Đã sửa**:
+  - `lib/mirrorTrunkCircuits.ts` — `autoCreateTrunkMirrorForCircuit`,
+    `autoCreateDeviceMirrorForCircuit`, `autoCreateTrunkTrunkMirrorForCircuit`:
+    luồng chiếm đầu xa đã liên kết (2 chiều) với luồng nguồn -> bỏ qua, không
+    trả "occupied".
+  - `lib/deviceDeviceSync.ts` — `autoCreateMirrorForCircuit`: nhánh "mismatch"
+    bỏ qua khi luồng lệch Trib đã liên kết với luồng nguồn (nhánh "occupied" đã
+    có chốt này từ trước).
+  - `lib/editSnapshot.ts` (+ test 6 ca) — chụp giá trị các ô lúc mở form Sửa,
+    so khi Lưu (cắt khoảng trắng như lúc ghi DB). `DeviceCircuitList.tsx`,
+    `PortTable.tsx`: không đổi ô nào -> đóng form, không ghi, hiện "Không có ô
+    nào thay đổi — không cần lưu." Form khôi phục sau F5 (không có bản chụp)
+    và form Thêm mới vẫn lưu như cũ.
+  - `package.json` — thêm `npm test` (`tsx --test "lib/**/*.test.ts"`, 35 test).
+- **Số liệu hàng đợi (đếm chỉ đọc 26/12)**: thiết bị↔thiết bị chưa liên kết
+  393 cặp (387 trùng tên 100%); thiết bị↔trung kế chưa liên kết 160 cặp (đa số
+  chỉ khác cách ghi tên, vd "AĐN1.FW#2" vs "ADN1.FW02"); đã liên kết nhưng lệch 2.
+- **Kiểm chứng**: `verify.sh` — tsc, test (35/35), build ĐẠT, không đổi
+  migration. Trang sơ đồ: chạy thử phần vẽ cho đủ 24 ô/thao tác không lỗi.
+  CHƯA bấm thử trên UI thật (không có trình duyệt tự động).
+- **Còn lại / đề xuất (chờ người dùng duyệt)**: L1 liên kết hàng loạt cặp
+  trùng tên 100% (đổi lại quyết định "không liên kết hàng loạt" ở mục 44), L2
+  xóa đối xứng cặp thiết bị-thiết bị, L3 ghép/bỏ sợi bên trung kế cập nhật
+  "tiếp theo" bên thiết bị, L4 sửa ODF ở thư viện đổi luôn Chuyển tiếp, L5 đồng
+  bộ giao tiếp/đối phương TB↔TK và tên TK↔TK, L6 đổi tên thiết bị.

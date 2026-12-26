@@ -65,6 +65,7 @@ import {
 import { autoCreateMirrorForCircuit, replaceMismatchedDeviceMirror, buildCounterpartNextPosition } from "@/lib/deviceDeviceSync";
 import { resolveDeviceByExactOrAlias, findLooseDeviceCandidate, saveDeviceAlias, type DeviceAliasRow } from "@/lib/deviceAliases";
 import { translatePgError } from "@/lib/translatePgError";
+import { takeEditSnapshot, isUnchangedSinceSnapshot } from "@/lib/editSnapshot";
 import type { DeviceRow } from "@/lib/devices";
 import { findLibraryMatchByOdfAny as findLibraryMatchByOdfAnyLib, type DevicePositionMapRow } from "@/lib/devicePositionMap";
 
@@ -322,6 +323,19 @@ type SharedCircuitFields = Pick<
 // nằm cố định ngay dưới khung "Thêm luồng mới" (đầu trang), có thể ở ngoài
 // tầm nhìn nếu người dùng đang cuộn sâu trong bảng khi bấm Sửa.
 const EDIT_BOX_ID = "dc-edit-box";
+// Các ô của form Sửa dùng để biết "có sửa gì không" (lib/editSnapshot.ts) —
+// đủ MỌI ô người dùng gõ được, trừ id/deviceName (không sửa được ở form này).
+const EDIT_COMPARE_KEYS = [
+  "name",
+  "tribText",
+  "positionOwn",
+  "positionNextOdf",
+  "positionNextDevice",
+  "positionNextTrib",
+  "interfaceType",
+  "counterpartText",
+  "notes",
+] as const;
 const PORT_MOVE_BOX_ID = "dc-port-move-box";
 
 // Độ rộng cột co dãn được (yêu cầu người dùng 2026-07-27: "các bảng dữ liệu
@@ -459,6 +473,11 @@ export default function DeviceCircuitList({
   // lúc với khung Sửa/Thêm mới (tránh 2 form cùng ghi 1 luồng).
   const [portMoveId, setPortMoveId] = useState<string | null>(null);
   const [portMoveWarnings, setPortMoveWarnings] = useState<string[]>([]);
+  // Bản chụp các ô lúc MỞ form Sửa + thông báo "không có gì thay đổi" (xem
+  // lib/editSnapshot.ts). Không lưu vào sessionStorage: sau F5 không còn bản
+  // chụp thì Lưu chạy như bình thường (an toàn hơn là đoán).
+  const [editSnapshot, setEditSnapshot] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   // Cảnh báo MỀM (không chặn thao tác gì tiếp theo) khi maybeGrowLibrary()
   // phát hiện Trib đã có trong thư viện nhưng ODF ghi khác — xem chỗ khai báo
   // maybeGrowLibrary để biết lý do không tự ghi đè. Reset về null mỗi lần
@@ -1251,7 +1270,7 @@ export default function DeviceCircuitList({
     // tính lại từ positionNextOdf qua matchTrunkPosition() mỗi lần render
     // (xem renderCircuitFormFields), đảm bảo nhất quán tuyệt đối với Ô1.
     const nextSplit = splitPositionNextForEdit(c.devicePositionNext ?? "", trunkPorts);
-    setEdit({
+    const initial: EditState = {
       id: c.id,
       deviceName: c.deviceName,
       name: c.name,
@@ -1263,7 +1282,10 @@ export default function DeviceCircuitList({
       interfaceType: c.interfaceType ?? "",
       counterpartText: c.counterpartText ?? "",
       notes: c.notes ?? "",
-    });
+    };
+    setEdit(initial);
+    setEditSnapshot(takeEditSnapshot(initial, EDIT_COMPARE_KEYS));
+    setInfoNotice(null);
     setNameTicks({ own: false, next: false, counterpart: false });
     setError(null);
     requestAnimationFrame(() => {
@@ -1457,6 +1479,15 @@ export default function DeviceCircuitList({
 
   async function saveEdit() {
     if (!edit) return;
+    // Không sửa ô nào -> đóng form, KHÔNG ghi gì và KHÔNG chạy các bước tự
+    // đồng bộ/tự tạo đầu xa phía dưới (chính các bước đó từng hỏi "đã có
+    // luồng..." dù người dùng không đổi gì — xem lib/editSnapshot.ts).
+    if (isUnchangedSinceSnapshot(editSnapshot, edit, EDIT_COMPARE_KEYS)) {
+      setEdit(null);
+      setError(null);
+      setInfoNotice("Không có ô nào thay đổi — không cần lưu.");
+      return;
+    }
     // Port/Sợi (tiếp theo) gõ không có thật trong tuyến cáp đã khớp -> CHẶN
     // lưu (yêu cầu người dùng 2026-07-27: "báo là ko đúng để bắt nhập liệu
     // cho đúng").
@@ -2803,6 +2834,15 @@ export default function DeviceCircuitList({
               Hủy
             </button>
           </div>
+        </div>
+      )}
+
+      {infoNotice && (
+        <div className="mb-3 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+          <span>{infoNotice}</span>
+          <button type="button" className="underline hover:text-slate-800" onClick={() => setInfoNotice(null)}>
+            Đóng
+          </button>
         </div>
       )}
 

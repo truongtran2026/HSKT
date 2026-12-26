@@ -237,7 +237,12 @@ export async function autoCreateMirrorForCircuit(
   const gap = gaps.find((g) => g.sourceCircuitId === sourceCircuitId);
   if (!gap) {
     const mismatch = mismatches.find((m) => m.sourceCircuitName === sourceCircuit.name);
-    if (mismatch) {
+    // Luồng "lệch Trib" kia ĐÃ liên kết với chính luồng nguồn -> không hỏi
+    // xóa/tạo lại (người dùng 2026-12-26: lưu không đổi gì vẫn bị cảnh báo) —
+    // lệch dữ liệu của cặp đã liên kết là việc của rà soát, không phải ở đây.
+    const mismatchCircuit = mismatch ? circuits.find((c) => c.id === mismatch.existingCircuitId) : undefined;
+    const mismatchIsLinked = !!mismatchCircuit && (mismatchCircuit.mirrorOfId === sourceCircuitId || sourceCircuit.mirrorOfId === mismatchCircuit.id);
+    if (mismatch && !mismatchIsLinked) {
       return {
         status: "mismatch",
         targetDeviceName: mismatch.targetDeviceName,

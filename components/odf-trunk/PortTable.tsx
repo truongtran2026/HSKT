@@ -45,6 +45,7 @@ import {
 import { applySyncFromTrunk, hasPositionChanged, hasTribChanged, type CircuitPairDetail } from "@/lib/circuitPairSync";
 import CircuitPairSyncPanel from "@/components/data-quality/CircuitPairSyncPanel";
 import { translatePgError } from "@/lib/translatePgError";
+import { takeEditSnapshot, isUnchangedSinceSnapshot } from "@/lib/editSnapshot";
 import RoleGate from "@/components/ui/RoleGate";
 import { useRole } from "@/components/RoleProvider";
 
@@ -160,6 +161,21 @@ interface ClipboardData {
   executionStationText: string;
   notes: string;
 }
+
+// Các ô của form Sửa dùng để biết "có sửa gì không" (lib/editSnapshot.ts) —
+// gồm cả việc ghép/bỏ ghép port thứ 2 (mergeEnabled + secondPortId), vì đổi
+// port ghép là 1 thay đổi thật cần lưu.
+const EDIT_COMPARE_KEYS = [
+  "name",
+  "interfaceType",
+  "transitText",
+  "counterpartText",
+  "responsePlanText",
+  "executionStationText",
+  "notes",
+  "mergeEnabled",
+  "secondPortId",
+] as const;
 
 interface EditState {
   portIds: string[]; // Port ĐANG gắn với luồng này trước khi lưu (1 hoặc 2) — [] coi như chưa có gì với luồng mới tạo trên portIds[0]
@@ -400,6 +416,11 @@ export default function PortTable({
     });
   }
   const [error, setError] = useState<string | null>(null);
+  // Bản chụp các ô lúc MỞ form Sửa luồng ĐÃ CÓ + thông báo "không có gì thay
+  // đổi" (xem lib/editSnapshot.ts). Form Thêm luồng mới không chụp (null) ->
+  // luôn lưu như bình thường.
+  const [editSnapshot, setEditSnapshot] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   // Đợt 3.3 audit (2026-08-07) — "Xóa" trước đây nằm ngay cạnh "Sửa" trong
   // hàng nút chính, dễ bấm nhầm. Giờ ẩn sau nút "⋯", chỉ hiện đúng 1 dòng
   // tại 1 thời điểm (key = group.ports id nối nhau, xem `key` trong .map bên
@@ -617,7 +638,7 @@ export default function PortTable({
     const linkedPorts = linkedPortsFor(ports, circuit.id);
     const otherPort = linkedPorts.find((p) => p.id !== clickedPort.id) ?? null;
     const isPair = linkedPorts.length === 2;
-    setEdit({
+    const initial: EditState = {
       portIds: otherPort ? [clickedPort.id, otherPort.id] : [clickedPort.id],
       circuitId: circuit.id,
       name: circuit.name,
@@ -631,11 +652,16 @@ export default function PortTable({
       secondPortNumber: otherPort ? String(otherPort.portNumber) : "",
       secondPortId: otherPort ? otherPort.id : null,
       secondPortError: null,
-    });
+    };
+    setEdit(initial);
+    setEditSnapshot(takeEditSnapshot(initial, EDIT_COMPARE_KEYS));
+    setInfoNotice(null);
     setError(null);
   }
 
   function openCreateNew(port: PortView, prefill?: ClipboardData) {
+    setEditSnapshot(null);
+    setInfoNotice(null);
     setMove(null);
     const idx = ports.findIndex((p) => p.id === port.id);
     const next = ports[idx + 1];
@@ -862,6 +888,15 @@ export default function PortTable({
 
   async function saveEdit() {
     if (!edit) return;
+    // Sửa luồng ĐÃ CÓ mà không đổi ô nào -> đóng form, không ghi gì, không
+    // chạy các bước tự tạo/liên kết đầu xa (từng hỏi "đang có luồng trung kế
+    // khác..." dù người dùng không đổi gì — người dùng báo 2026-12-26).
+    if (edit.circuitId && isUnchangedSinceSnapshot(editSnapshot, edit, EDIT_COMPARE_KEYS)) {
+      setEdit(null);
+      setError(null);
+      setInfoNotice("Không có ô nào thay đổi — không cần lưu.");
+      return;
+    }
     if (edit.mergeEnabled && edit.secondPortNumber.trim() && !edit.secondPortId) {
       setError(edit.secondPortError ?? "Port ghép cùng không hợp lệ.");
       return;
@@ -1754,6 +1789,14 @@ export default function PortTable({
   return (
     <div>
       {error && <div className="mb-3 rounded-md bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-700">Lỗi: {error}</div>}
+      {infoNotice && (
+        <div className="mb-3 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600">
+          <span>{infoNotice}</span>
+          <button type="button" className="underline hover:text-slate-800" onClick={() => setInfoNotice(null)}>
+            Đóng
+          </button>
+        </div>
+      )}
       {clipboard && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
           <span>

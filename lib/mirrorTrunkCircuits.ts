@@ -226,11 +226,12 @@ export async function autoCreateTrunkMirrorForCircuit(
     // nếu port vừa bị luồng khác chiếm mất ở 1 nhịp trước đó.
     const { data: liveRows, error: liveErr } = await supabase
       .from("ports")
-      .select("id, port_number, port_circuit_links(id, circuit_id, circuits(name))")
+      .select("id, port_number, port_circuit_links(id, circuit_id, circuits(name, mirror_of_id))")
       .eq("rack_id", cand.rackId)
       .in("port_number", cand.portNumbers);
     if (liveErr) return { status: "error", message: liveErr.message };
-    type RawLink = { id: string; circuit_id: string; circuits: { name: string } | { name: string }[] | null };
+    type RawCircuit = { name: string; mirror_of_id: string | null };
+    type RawLink = { id: string; circuit_id: string; circuits: RawCircuit | RawCircuit[] | null };
     type LiveRow = { id: string; port_number: number; port_circuit_links: RawLink | RawLink[] | null };
     const rows = (liveRows ?? []) as unknown as LiveRow[];
     function firstLink(v: RawLink | RawLink[] | null): RawLink | null {
@@ -238,11 +239,18 @@ export async function autoCreateTrunkMirrorForCircuit(
       return Array.isArray(v) ? v[0] ?? null : v;
     }
     const occupant = rows.map((r) => firstLink(r.port_circuit_links)).find((l): l is RawLink => l !== null);
+    // Luồng đang chiếm port CHÍNH LÀ luồng đã liên kết với luồng nguồn (cặp
+    // đã có mirror_of_id) — không phải "luồng khác", không có gì để tạo/hỏi
+    // (người dùng 2026-12-26: "edit nhưng chả đổi gì sau đó save lại thì cũng
+    // cảnh báo đã có luồng" — trước đây chỉ so TÊN nên cặp đã liên kết mà tên
+    // 2 bên ghi hơi khác vẫn bị hỏi "XÓA luồng trung kế đó và TẠO LẠI").
+    const occupantCircuit = occupant ? (Array.isArray(occupant.circuits) ? occupant.circuits[0] : occupant.circuits) : null;
+    if (occupant && (occupantCircuit?.mirror_of_id === sourceCircuit.id || sourceCircuit.mirrorOfId === occupant.circuit_id)) continue;
     if (occupant) {
       // Đã có luồng khác chiếm port này — KHÔNG tự ghi đè/bỏ qua âm thầm nữa
       // (yêu cầu người dùng 2026-08-02, bước 3/6): báo về để tầng gọi (UI)
       // hỏi xác nhận, tự xử lý (khớp thì liên kết, lệch thì xóa-rồi-tạo-lại).
-      const occupantName = Array.isArray(occupant.circuits) ? occupant.circuits[0]?.name : occupant.circuits?.name;
+      const occupantName = occupantCircuit?.name;
       return {
         status: "occupied",
         rackCode: cand.rackCode,
@@ -354,11 +362,17 @@ export async function autoCreateDeviceMirrorForCircuit(
   if (!deviceRow) return { status: "no-gap" }; // không nên xảy ra nếu nơi gọi đã resolve/tạo devices xong trước
 
   const tribKey = normalizeDevicePositionKey(params.trib);
-  const { data: existingRows, error: existErr } = await supabase.from("circuits").select("id, name, trib_text").eq("device_id", deviceRow.id);
+  const { data: existingRows, error: existErr } = await supabase.from("circuits").select("id, name, trib_text, mirror_of_id").eq("device_id", deviceRow.id);
   if (existErr) return { status: "error", message: existErr.message };
   const occupant = (existingRows ?? []).find((r) => r.trib_text && normalizeDevicePositionKey(r.trib_text) === tribKey);
 
   if (occupant) {
+    // Đã liên kết sẵn với CHÍNH luồng trung kế này (theo cả 2 chiều) -> coi
+    // như xong, không hỏi xóa/tạo lại dù tên 2 bên lệch (xem chú thích cùng
+    // ngày ở autoCreateTrunkMirrorForCircuit phía trên).
+    const { data: trunkRow, error: trunkErr } = await supabase.from("circuits").select("mirror_of_id").eq("id", params.trunkCircuitId).maybeSingle();
+    if (trunkErr) return { status: "error", message: trunkErr.message };
+    if (trunkRow?.mirror_of_id === occupant.id || occupant.mirror_of_id === params.trunkCircuitId) return { status: "linked" };
     // Trùng tên -> chắc chắn cùng 1 luồng thật, tự liên kết luôn (đối xứng
     // case B của 2 hàm auto-mirror anh em) — khác tên thì báo "occupied" để
     // tầng gọi hỏi xác nhận, không tự ý ghi đè.
@@ -599,7 +613,7 @@ export async function autoCreateTrunkTrunkMirrorForCircuit(
   const supabase = client;
   const { data: sourceCircuitRow, error: sourceErr } = await supabase
     .from("circuits")
-    .select("name, interface_type, counterpart_text")
+    .select("name, interface_type, counterpart_text, mirror_of_id")
     .eq("id", sourceCircuitId)
     .single();
   if (sourceErr || !sourceCircuitRow) return { status: "no-gap" };
@@ -638,11 +652,12 @@ export async function autoCreateTrunkTrunkMirrorForCircuit(
     // Rà sống lại ngay trước khi ghi (đúng pattern 2 hàm auto-mirror trên).
     const { data: liveRows, error: liveErr } = await supabase
       .from("ports")
-      .select("id, port_number, port_circuit_links(id, circuit_id, circuits(name))")
+      .select("id, port_number, port_circuit_links(id, circuit_id, circuits(name, mirror_of_id))")
       .eq("rack_id", rackId)
       .in("port_number", portNumbers);
     if (liveErr) return { status: "error", message: liveErr.message };
-    type RawLink = { id: string; circuit_id: string; circuits: { name: string } | { name: string }[] | null };
+    type RawCircuit = { name: string; mirror_of_id: string | null };
+    type RawLink = { id: string; circuit_id: string; circuits: RawCircuit | RawCircuit[] | null };
     type LiveRow = { id: string; port_number: number; port_circuit_links: RawLink | RawLink[] | null };
     const rows = (liveRows ?? []) as unknown as LiveRow[];
     function firstLink(v: RawLink | RawLink[] | null): RawLink | null {
@@ -650,10 +665,14 @@ export async function autoCreateTrunkTrunkMirrorForCircuit(
       return Array.isArray(v) ? v[0] ?? null : v;
     }
     const occupant = rows.map((r) => firstLink(r.port_circuit_links)).find((l): l is RawLink => l !== null);
+    // Đã liên kết sẵn với luồng nguồn (2 chiều) -> bỏ qua, không hỏi (xem
+    // chú thích 2026-12-26 ở autoCreateTrunkMirrorForCircuit).
+    const occupantCircuit = occupant ? (Array.isArray(occupant.circuits) ? occupant.circuits[0] : occupant.circuits) : null;
+    if (occupant && (occupantCircuit?.mirror_of_id === sourceCircuitId || sourceCircuitRow.mirror_of_id === occupant.circuit_id)) continue;
     if (occupant) {
       // Đối xứng `autoCreateTrunkMirrorForCircuit` — báo về để UI hỏi xác
       // nhận thay vì âm thầm bỏ qua (yêu cầu người dùng 2026-08-02, bước 3/6).
-      const occupantName = Array.isArray(occupant.circuits) ? occupant.circuits[0]?.name : occupant.circuits?.name;
+      const occupantName = occupantCircuit?.name;
       return {
         status: "occupied",
         rackCode: match.rackCode,

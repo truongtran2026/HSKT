@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "tsx --test \"lib/**/*.test.ts\"",
     "import-legacy": "tsx scripts/import-legacy.ts",
     "import-device-v2": "tsx scripts/import-device-v2.ts",
     "backfill-device-category": "tsx scripts/backfill-device-category.ts",
